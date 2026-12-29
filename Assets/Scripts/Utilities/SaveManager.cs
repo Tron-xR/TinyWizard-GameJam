@@ -58,12 +58,13 @@ public static class SaveManager
         if (data == null) return;
 
         GameObject player = GameObject.FindGameObjectWithTag("Player");
-        if (player != null)
-            player.transform.position = new Vector3(data.playerX, data.playerY, data.playerZ);
+        PlayerController controller = player != null ? player.GetComponent<PlayerController>() : null;
+        if (controller != null)
+            controller.Teleport(new Vector3(data.playerX, data.playerY, data.playerZ));
 
         PlayerHealth health = Object.FindFirstObjectByType<PlayerHealth>();
         if (health != null && data.playerHealth > 0f)
-            health.Heal(data.playerHealth);
+            health.SetHealth(data.playerHealth);
 
         SpellManager spells = Object.FindFirstObjectByType<SpellManager>();
         if (spells != null)

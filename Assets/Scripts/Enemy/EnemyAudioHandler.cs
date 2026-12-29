@@ -126,6 +126,7 @@ public class EnemyAudioHandler : MonoBehaviour
     /// </summary>
     public void StartChaseLoop()
     {
+        if (loopSource == null) return;
         if (loopSource.isPlaying && loopSource.clip == chaseLoopSound) return;
 
         StartLoop(chaseLoopSound);

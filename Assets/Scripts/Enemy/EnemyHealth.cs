@@ -97,6 +97,10 @@ public class EnemyHealth : MonoBehaviour, IDamageable
         {
             Die();
         }
+        else if (enemyBase != null)
+        {
+            enemyBase.OnDamaged(hitPoint, hitNormal);
+        }
     }
 
     /// <summary>
@@ -165,11 +169,11 @@ public class EnemyHealth : MonoBehaviour, IDamageable
 
     private void OnDrawGizmosSelected()
     {
-        if (Application.isPlaying)
-        {
-            // Show health bar info
-            UnityEditor.Handles.Label(transform.position + Vector3.up * 2f,
-                $"HP: {currentHealth}/{maxHealth}");
-        }
+#if UNITY_EDITOR
+        if (!Application.isPlaying) return;
+
+        UnityEditor.Handles.Label(transform.position + Vector3.up * 2f,
+            $"HP: {currentHealth}/{maxHealth}");
+#endif
     }
 }

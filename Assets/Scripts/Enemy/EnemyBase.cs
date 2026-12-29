@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -63,6 +64,8 @@ public abstract class EnemyBase : MonoBehaviour
     // Runtime state
     protected float stateTimer = 0f;
     protected bool isInitialized = false;
+    private float stunnedUntil = -Mathf.Infinity;
+    private bool isLaunched = false;
 
     // ===== PROPERTIES =====
 
@@ -75,6 +78,16 @@ public abstract class EnemyBase : MonoBehaviour
     public Transform PlayerTransform => playerTransform;
     public float MoveSpeed => moveSpeed;
     public float ChaseSpeed => chaseSpeed;
+    public bool IsStunned => Time.time < stunnedUntil;
+
+    /// <summary>Middle of the body. The root is at floor level, or below a flying body.</summary>
+    public Vector3 Center => enemyCollider is CapsuleCollider capsule
+        ? transform.TransformPoint(capsule.center)
+        : transform.position;
+    public bool IsLaunched => isLaunched;
+
+    /// <summary>False while dead, stunned or airborne. The AI does not run then.</summary>
+    protected bool CanAct => isInitialized && stateMachine.IsAlive && !IsStunned && !isLaunched;
 
     // ===== UNITY LIFECYCLE =====
 
@@ -154,8 +167,7 @@ public abstract class EnemyBase : MonoBehaviour
 
     protected virtual void Update()
     {
-        if (!isInitialized) return;
-        if (!stateMachine.IsAlive) return;
+        if (!CanAct) return;
 
         // Update the current state
         UpdateCurrentState();
@@ -260,8 +272,7 @@ public abstract class EnemyBase : MonoBehaviour
     protected virtual void HandleEnterAttack()
     {
         StopAgent();
-        if (enemyAnimator != null)
-            if (enemyAnimator != null) enemyAnimator.TriggerAttack();
+        if (enemyAnimator != null) enemyAnimator.TriggerAttack();
     }
 
     protected virtual void HandleEnterReturnToPatrol()
@@ -415,7 +426,9 @@ public abstract class EnemyBase : MonoBehaviour
 
     private void HandlePlayerDetected()
     {
-        if (stateMachine.IsAlive && stateMachine.CurrentState != EnemyStateMachine.EnemyState.Chase)
+        // An attack already under way returns to Chase by itself. Cutting it short would
+        // leave subclass state such as the spider's lunge half finished.
+        if (stateMachine.CurrentState != EnemyStateMachine.EnemyState.Attack)
         {
             stateMachine.TransitionTo(EnemyStateMachine.EnemyState.Chase);
         }
@@ -451,10 +464,18 @@ public abstract class EnemyBase : MonoBehaviour
     /// <summary>
     /// Called by external scripts to apply damage to this enemy.
     /// </summary>
-    public virtual void TakeDamage(float amount, Vector3 hitPoint, Vector3 hitNormal)
+    public void TakeDamage(float amount, Vector3 hitPoint, Vector3 hitNormal)
     {
-        if (!stateMachine.IsAlive) return;
+        if (health != null)
+            health.TakeDamage(amount, hitPoint, hitNormal);
+    }
 
+    /// <summary>
+    /// Reaction to a hit that did not kill. Called by EnemyHealth, so it runs for every
+    /// damage source, including those that only know IDamageable.
+    /// </summary>
+    public virtual void OnDamaged(Vector3 hitPoint, Vector3 hitNormal)
+    {
         if (vfxHandler != null)
             vfxHandler.PlayHitVFX(hitPoint, hitNormal);
 
@@ -464,19 +485,114 @@ public abstract class EnemyBase : MonoBehaviour
         if (enemyAnimator != null)
             enemyAnimator.TriggerHit();
 
-        if (health != null)
-            health.TakeDamage(amount, hitPoint, hitNormal);
-
         // When hit, become aware of the player
         if (detection != null && playerTransform != null)
         {
             detection.ForceDetectPlayer();
-            if (stateMachine.CurrentState != EnemyStateMachine.EnemyState.Chase &&
-                stateMachine.CurrentState != EnemyStateMachine.EnemyState.Attack)
-            {
-                stateMachine.TransitionTo(EnemyStateMachine.EnemyState.Chase);
-            }
+            HandlePlayerDetected();
         }
+    }
+
+    // ===== SPELL REACTIONS =====
+
+    public void Stun(float duration)
+    {
+        if (!stateMachine.IsAlive) return;
+
+        stunnedUntil = Mathf.Max(stunnedUntil, Time.time + duration);
+        CancelAttack();
+        StopAgent();
+    }
+
+    /// <summary>
+    /// Throws the enemy on a ballistic arc. The NavMeshAgent is off while airborne and
+    /// comes back once the enemy is on the NavMesh again.
+    /// </summary>
+    public void Launch(Vector3 velocity)
+    {
+        if (isLaunched || !isInitialized || !stateMachine.IsAlive) return;
+        StartCoroutine(LaunchRoutine(velocity));
+    }
+
+    private IEnumerator LaunchRoutine(Vector3 velocity)
+    {
+        isLaunched = true;
+        CancelAttack();
+
+        Vector3 takeoff = cachedTransform.position;
+        if (navMeshAgent != null) navMeshAgent.enabled = false;
+
+        while (true)
+        {
+            yield return null;
+
+            velocity += Physics.gravity * Time.deltaTime;
+            Vector3 step = velocity * Time.deltaTime;
+
+            // Lifted off the floor so a horizontal ray does not skim it.
+            Vector3 origin = cachedTransform.position + Vector3.up * 0.1f;
+
+            Vector3 flat = new Vector3(step.x, 0f, step.z);
+            if (HitsLevel(origin, flat, out _))
+            {
+                velocity.x = velocity.z = 0f;
+                step.x = step.z = 0f;
+            }
+
+            if (velocity.y <= 0f && HitsLevel(origin, Vector3.down * (0.1f - step.y), out RaycastHit floor))
+            {
+                cachedTransform.position = floor.point;
+                break;
+            }
+
+            cachedTransform.position += step;
+
+            // Thrown out of the level: nothing below to land on.
+            if (cachedTransform.position.y < takeoff.y - 20f) break;
+        }
+
+        if (navMeshAgent != null && stateMachine.IsAlive)
+        {
+            NavMeshQueryFilter filter = new NavMeshQueryFilter
+            {
+                agentTypeID = navMeshAgent.agentTypeID,
+                areaMask = NavMesh.AllAreas
+            };
+
+            // Landing off the NavMesh, such as on a counter, puts it back where it took off.
+            if (!NavMesh.SamplePosition(cachedTransform.position, out NavMeshHit landing, 1f, filter))
+                NavMesh.SamplePosition(takeoff, out landing, 5f, filter);
+
+            if (landing.hit) cachedTransform.position = landing.position;
+            navMeshAgent.enabled = true;
+        }
+
+        isLaunched = false;
+    }
+
+    /// <summary>Raycast against the level, ignoring the player and other enemies.</summary>
+    public static bool HitsLevel(Vector3 origin, Vector3 step, out RaycastHit nearest)
+    {
+        nearest = default;
+        bool found = false;
+        if (step == Vector3.zero) return false;
+
+        foreach (RaycastHit hit in Physics.RaycastAll(origin, step.normalized, step.magnitude,
+                     Physics.AllLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.collider.GetComponentInParent<IDamageable>() != null) continue;
+            if (found && hit.distance >= nearest.distance) continue;
+
+            nearest = hit;
+            found = true;
+        }
+
+        return found;
+    }
+
+    private void CancelAttack()
+    {
+        if (attack != null) attack.OnAttackFinished();
     }
 
     // ===== HELPER METHODS =====
@@ -537,6 +653,10 @@ public abstract class EnemyBase : MonoBehaviour
         // Initialize audio
         if (audioHandler != null)
             audioHandler.Initialize(this);
+
+        // Initialize VFX
+        if (vfxHandler != null)
+            vfxHandler.Initialize(this);
     }
 
     protected void StopAgent()
@@ -567,14 +687,13 @@ public abstract class EnemyBase : MonoBehaviour
 
     protected virtual void OnDrawGizmosSelected()
     {
-        if (Application.isPlaying) return;
-
-        // Draw state machine info
+#if UNITY_EDITOR
         if (stateMachine != null)
         {
             Gizmos.color = Color.white;
-            UnityEditor.Handles.Label(transform.position + Vector3.up * 2.5f, 
+            UnityEditor.Handles.Label(transform.position + Vector3.up * 2.5f,
                 $"State: {stateMachine.CurrentState}");
         }
+#endif
     }
 }

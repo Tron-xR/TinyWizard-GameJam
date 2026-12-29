@@ -69,6 +69,6 @@ public class ManaUI : MonoBehaviour
         if (spell == null) return;
 
         if (spellNameText != null)
-            spellNameText.text = spell.name;
+            spellNameText.text = spell.SpellName;
     }
 }

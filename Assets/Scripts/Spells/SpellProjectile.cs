@@ -4,24 +4,19 @@ public class SpellProjectile : MonoBehaviour
 {
     [Header("Movement")]
     [SerializeField] private float lifetime = 3f;
-    [SerializeField] private bool destroyOnHit = true;
+    [SerializeField] private float hitRadius = 0.15f;
 
     [Header("VFX")]
     [SerializeField] private ParticleSystem trailVFX;
-    [SerializeField] private GameObject impactPrefab;
 
     private Vector3 velocity;
-    private float pushForce;
-    private float pushRadius;
-    private float upwardModifier;
+    private Transform caster;
     private System.Action<Vector3> onHit;
 
-    public void Launch(Vector3 launchVelocity, float force, float radius, float upward, System.Action<Vector3> hitCallback)
+    public void Launch(Vector3 launchVelocity, Transform launchedBy, System.Action<Vector3> hitCallback)
     {
         velocity = launchVelocity;
-        pushForce = force;
-        pushRadius = radius;
-        upwardModifier = upward;
+        caster = launchedBy;
         onHit = hitCallback;
 
         if (trailVFX != null)
@@ -30,20 +25,30 @@ public class SpellProjectile : MonoBehaviour
         Destroy(gameObject, lifetime);
     }
 
+    /// <summary>
+    /// Sweeps the whole step. A trigger only tests where the projectile is at each physics
+    /// tick, which at this speed skips over small enemies.
+    /// </summary>
     private void Update()
     {
-        transform.position += velocity * Time.deltaTime;
-    }
+        Vector3 step = velocity * Time.deltaTime;
+        float nearest = float.MaxValue;
 
-    private void OnTriggerEnter(Collider other)
-    {
-        if (onHit != null)
-            onHit.Invoke(transform.position);
+        foreach (RaycastHit hit in Physics.SphereCastAll(transform.position, hitRadius, step.normalized,
+                     step.magnitude, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (caster != null && hit.transform.IsChildOf(caster)) continue;
+            nearest = Mathf.Min(nearest, hit.distance);
+        }
 
-        if (impactPrefab != null)
-            Instantiate(impactPrefab, transform.position, Quaternion.identity);
+        if (nearest == float.MaxValue)
+        {
+            transform.position += step;
+            return;
+        }
 
-        if (destroyOnHit)
-            Destroy(gameObject);
+        transform.position += step.normalized * nearest;
+        onHit?.Invoke(transform.position);
+        Destroy(gameObject);
     }
 }

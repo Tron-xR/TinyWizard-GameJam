@@ -8,6 +8,7 @@ public class AnimatorSetupHelper
     private const string FBX_PATH = "Assets/Animations/PlayerAnimation.fbx";
     private const string MODEL_FBX_PATH = "Assets/Animations/animated_wizard_final.fbx";
     private const string CONTROLLER_PATH = "Assets/Animations/PlayerController.controller";
+    private const string CLIP_FOLDER = "Assets/Animations/Generated";
 
     [MenuItem("Tiny Wizard/Setup Player Animations")]
     public static void SetupPlayerAnimations()
@@ -79,6 +80,10 @@ public class AnimatorSetupHelper
         controller.AddParameter("IsGrounded", AnimatorControllerParameterType.Bool);
         controller.AddParameter("JumpTrigger", AnimatorControllerParameterType.Trigger);
 
+        // Both are set by SpellManager.TriggerCastAnimation.
+        controller.AddParameter("SpellType", AnimatorControllerParameterType.Int);
+        controller.AddParameter("CastTrigger", AnimatorControllerParameterType.Trigger);
+
         AnimatorControllerLayer baseLayer = controller.layers[0];
         baseLayer.name = "Base Layer";
 
@@ -88,31 +93,44 @@ public class AnimatorSetupHelper
         AnimatorState jumpState = baseLayer.stateMachine.AddState("Jump", new Vector3(250, 300, 0));
         AnimatorState fallState = baseLayer.stateMachine.AddState("Fall", new Vector3(250, 400, 0));
 
+        AnimatorState castState = baseLayer.stateMachine.AddState("Cast", new Vector3(500, 0, 0));
+
         baseLayer.stateMachine.defaultState = idleState;
 
+        AnimatorStateTransition anyToCast = baseLayer.stateMachine.AddAnyStateTransition(castState);
+        anyToCast.hasExitTime = false;
+        anyToCast.duration = 0.05f;
+        anyToCast.AddCondition(AnimatorConditionMode.If, 0, "CastTrigger");
+
+        AnimatorStateTransition castToIdle = castState.AddTransition(idleState);
+        castToIdle.hasExitTime = true;
+        castToIdle.exitTime = 1f;
+        castToIdle.duration = 0.1f;
+
+        // Speed is metres per second: the player walks at 5 and sprints at 8.
         AnimatorStateTransition idleToWalk = idleState.AddTransition(walkState);
         idleToWalk.hasExitTime = false;
         idleToWalk.exitTime = 0.8f;
         idleToWalk.duration = 0.1f;
-        idleToWalk.AddCondition(AnimatorConditionMode.Greater, 0.1f, "Speed");
+        idleToWalk.AddCondition(AnimatorConditionMode.Greater, 0.5f, "Speed");
 
         AnimatorStateTransition walkToIdle = walkState.AddTransition(idleState);
         walkToIdle.hasExitTime = false;
         walkToIdle.exitTime = 0.9f;
         walkToIdle.duration = 0.2f;
-        walkToIdle.AddCondition(AnimatorConditionMode.Less, 0.05f, "Speed");
+        walkToIdle.AddCondition(AnimatorConditionMode.Less, 0.3f, "Speed");
 
         AnimatorStateTransition walkToRun = walkState.AddTransition(runState);
         walkToRun.hasExitTime = false;
         walkToRun.exitTime = 0.8f;
         walkToRun.duration = 0.15f;
-        walkToRun.AddCondition(AnimatorConditionMode.Greater, 0.6f, "Speed");
+        walkToRun.AddCondition(AnimatorConditionMode.Greater, 6.5f, "Speed");
 
         AnimatorStateTransition runToWalk = runState.AddTransition(walkState);
         runToWalk.hasExitTime = false;
         runToWalk.exitTime = 0.8f;
         runToWalk.duration = 0.15f;
-        runToWalk.AddCondition(AnimatorConditionMode.Less, 0.5f, "Speed");
+        runToWalk.AddCondition(AnimatorConditionMode.Less, 6f, "Speed");
 
         AnimatorStateTransition runToIdle = runState.AddTransition(idleState);
         runToIdle.hasExitTime = false;
@@ -131,6 +149,13 @@ public class AnimatorSetupHelper
         jumpToFall.exitTime = 0.7f;
         jumpToFall.duration = 0.05f;
         jumpToFall.AddCondition(AnimatorConditionMode.IfNot, 0, "IsGrounded");
+
+        // A hop that lands before Jump sees IsGrounded go false would otherwise stay in Jump.
+        AnimatorStateTransition jumpToIdle = jumpState.AddTransition(idleState);
+        jumpToIdle.hasExitTime = true;
+        jumpToIdle.exitTime = 1f;
+        jumpToIdle.duration = 0.1f;
+        jumpToIdle.AddCondition(AnimatorConditionMode.If, 0, "IsGrounded");
 
         AnimatorStateTransition fallToIdle = fallState.AddTransition(idleState);
         fallToIdle.hasExitTime = false;
@@ -166,6 +191,8 @@ public class AnimatorSetupHelper
         AssignClipToState(controller, "Walk", fbxClips, "walk");
         AssignClipToState(controller, "Run", fbxClips, "run");
         AssignClipToState(controller, "Jump", fbxClips, "jump");
+        AssignClipToState(controller, "Fall", fbxClips, "fall");
+        AssignClipToState(controller, "Cast", fbxClips, "cast");
 
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();
@@ -175,25 +202,23 @@ public class AnimatorSetupHelper
 
     private static void AssignClipToState(AnimatorController controller, string stateName, Object[] clips, string clipName)
     {
+        AnimationClip clip = null;
         foreach (Object obj in clips)
         {
-            if (obj is AnimationClip clip && clip.name == clipName)
-            {
-                foreach (AnimatorControllerLayer layer in controller.layers)
-                {
-                    foreach (ChildAnimatorState state in layer.stateMachine.states)
-                    {
-                        if (state.state.name == stateName)
-                        {
-                            state.state.motion = clip;
-                            return;
-                        }
-                    }
-                }
-            }
+            if (obj is AnimationClip candidate && candidate.name == clipName) clip = candidate;
         }
 
-        Debug.LogWarning($"Clip '{clipName}' not found in FBX for state '{stateName}'.");
+        if (clip == null) clip = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{CLIP_FOLDER}/{clipName}.anim");
+        if (clip == null)
+        {
+            Debug.LogWarning($"No clip '{clipName}' for state '{stateName}'. Run 'Tiny Wizard/Build Player Visual'.");
+            return;
+        }
+
+        foreach (ChildAnimatorState state in controller.layers[0].stateMachine.states)
+        {
+            if (state.state.name == stateName) state.state.motion = clip;
+        }
     }
 
     private static void AssignControllerToPlayer()
@@ -224,124 +249,119 @@ public class AnimatorSetupHelper
         Debug.Log($"Animator Controller assigned to {animator.gameObject.name}.");
     }
 
-    [MenuItem("Tiny Wizard/Replace Player Model")]
-    public static void ReplacePlayerModel()
+    /// <summary>
+    /// Shows the wizard model in place of the placeholder cube and animates it. The
+    /// Animator stays on the Player root, so FootstepAudio receives the clip events.
+    /// </summary>
+    [MenuItem("Tiny Wizard/Build Player Visual")]
+    public static void BuildPlayerVisual()
     {
         GameObject player = GameObject.FindGameObjectWithTag("Player");
-        if (player == null) player = GameObject.Find("Player");
-        if (player == null)
+        GameObject modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(MODEL_FBX_PATH);
+        if (player == null || modelAsset == null)
         {
-            EditorUtility.DisplayDialog("Error", "No Player found in scene.", "OK");
+            Debug.LogError("Player visual not built: needs an object tagged 'Player' and " + MODEL_FBX_PATH);
             return;
         }
 
-        string modelPath = AssetDatabase.LoadAssetAtPath<GameObject>(MODEL_FBX_PATH) != null ? MODEL_FBX_PATH : FBX_PATH;
-        GameObject fbxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
-        if (fbxPrefab == null)
+        Transform old = player.transform.Find("Model");
+        if (old != null) Object.DestroyImmediate(old.gameObject);
+
+        // Model carries the fit to the capsule; Rig is left at identity for the clips.
+        Transform model = new GameObject("Model").transform;
+        model.SetParent(player.transform, false);
+        model.localPosition = new Vector3(0f, -0.5f, 0f);
+        model.localScale = Vector3.one * 0.44f;
+
+        Transform rig = new GameObject("Rig").transform;
+        rig.SetParent(model, false);
+
+        GameObject wizard = (GameObject)PrefabUtility.InstantiatePrefab(modelAsset, rig);
+        wizard.name = "Wizard";
+
+        Transform cube = player.transform.Find("Model Cube");
+        if (cube != null) cube.gameObject.SetActive(false);
+
+        PlayerHealth health = player.GetComponent<PlayerHealth>();
+        if (health != null)
         {
-            EditorUtility.DisplayDialog("Error", "No model FBX found at:\n" + MODEL_FBX_PATH + "\nor\n" + FBX_PATH, "OK");
-            return;
+            SerializedObject so = new SerializedObject(health);
+            so.FindProperty("playerRenderer").objectReferenceValue = wizard.transform.Find("head").GetComponent<Renderer>();
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        Transform modelCube = player.transform.Find("Model Cube");
+        CreateProceduralClips(wizard.transform.Find("hat").localPosition.y);
+        CreateAnimatorController();
+        AssignClipsToController();
+        AssignControllerToPlayer();
+    }
 
-        // If Model Cube was already deleted by a previous run, clean up the invisible FBX model and recreate
-        if (modelCube == null)
+    private const string RigPath = "Model/Rig";
+    private const string HatPath = "Model/Rig/Wizard/hat";
+
+    /// <summary>
+    /// The mesh has no skeleton and PlayerAnimation.fbx has no takes, so the clips move
+    /// the whole rig and let the hat lag behind. A clip of the same name in the FBX wins.
+    /// </summary>
+    private static void CreateProceduralClips(float hatY)
+    {
+        if (!AssetDatabase.IsValidFolder(CLIP_FOLDER))
+            AssetDatabase.CreateFolder("Assets/Animations", "Generated");
+
+        AnimationClip idle = new AnimationClip();
+        Curve(idle, RigPath, "m_LocalPosition.y", 0f, 0f, 1f, 0.08f, 2f, 0f);
+        Curve(idle, HatPath, "m_LocalPosition.y", 0f, hatY, 1.15f, hatY + 0.05f, 2f, hatY);
+        SaveClip(idle, "idle", true);
+
+        // Two steps per loop: the fork rocks from prong to prong.
+        SaveClip(Stride(0.6f, 0.18f, 9f, 5f, hatY), "walk", true);
+        SaveClip(Stride(0.4f, 0.3f, 13f, 14f, hatY), "run", true);
+
+        AnimationClip jump = new AnimationClip();
+        Curve(jump, RigPath, "m_LocalScale.y", 0f, 0.8f, 0.1f, 1.15f, 0.35f, 1f);
+        Curve(jump, RigPath, "localEulerAnglesRaw.x", 0f, 0f, 0.15f, -10f, 0.35f, -6f);
+        SaveClip(jump, "jump", false);
+
+        AnimationClip fall = new AnimationClip();
+        Curve(fall, RigPath, "localEulerAnglesRaw.z", 0f, -4f, 0.25f, 4f, 0.5f, -4f);
+        Curve(fall, HatPath, "m_LocalPosition.y", 0f, hatY + 0.2f, 0.25f, hatY + 0.28f, 0.5f, hatY + 0.2f);
+        SaveClip(fall, "fall", true);
+
+        AnimationClip cast = new AnimationClip();
+        Curve(cast, RigPath, "localEulerAnglesRaw.x", 0f, 0f, 0.1f, -14f, 0.2f, 22f, 0.35f, 0f);
+        SaveClip(cast, "cast", false);
+    }
+
+    private static AnimationClip Stride(float length, float hop, float sway, float lean, float hatY)
+    {
+        float q = length * 0.25f;
+        AnimationClip clip = new AnimationClip();
+        Curve(clip, RigPath, "m_LocalPosition.y", 0f, 0f, q, hop, q * 2f, 0f, q * 3f, hop, length, 0f);
+        Curve(clip, RigPath, "localEulerAnglesRaw.z", 0f, 0f, q, sway, q * 2f, 0f, q * 3f, -sway, length, 0f);
+        Curve(clip, RigPath, "localEulerAnglesRaw.x", 0f, lean, length, lean);
+        Curve(clip, HatPath, "m_LocalPosition.y", 0f, hatY + hop * 0.3f, q, hatY, q * 2f, hatY + hop * 0.3f,
+            q * 3f, hatY, length, hatY + hop * 0.3f);
+        AnimationUtility.SetAnimationEvents(clip, new[]
         {
-            Transform oldModel = player.transform.Find("Model");
-            if (oldModel != null)
-                Object.DestroyImmediate(oldModel.gameObject);
+            new AnimationEvent { functionName = "OnFootstep", time = 0f },
+            new AnimationEvent { functionName = "OnFootstep", time = q * 2f },
+        });
+        return clip;
+    }
 
-            // Recreate Model Cube
-            GameObject newCube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            newCube.name = "Model Cube";
-            newCube.transform.SetParent(player.transform, false);
-            newCube.transform.localPosition = new Vector3(0, 0.3f, 0);
-            newCube.transform.localScale = new Vector3(0.6f, 1.8f, 0.6f);
-            newCube.GetComponent<Collider>().enabled = false;
-            modelCube = newCube.transform;
+    /// <summary>Keys are time, value pairs.</summary>
+    private static void Curve(AnimationClip clip, string path, string property, params float[] keys)
+    {
+        AnimationCurve curve = new AnimationCurve();
+        for (int i = 0; i < keys.Length; i += 2) curve.AddKey(keys[i], keys[i + 1]);
+        AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(path, typeof(Transform), property), curve);
+    }
 
-            // Move player's Animator back to player if missing
-            if (player.GetComponent<Animator>() == null)
-            {
-                Animator animOnChild = player.GetComponentInChildren<Animator>();
-                if (animOnChild != null)
-                {
-                    Animator newPlayerAnim = player.AddComponent<Animator>();
-                    newPlayerAnim.runtimeAnimatorController = animOnChild.runtimeAnimatorController;
-                    Object.DestroyImmediate(animOnChild);
-                }
-            }
-        }
-
-        Transform castOrigin = modelCube.Find("CastOrigin");
-        Vector3 savedCastPos = castOrigin != null ? castOrigin.localPosition : Vector3.zero;
-        Vector3 savedCastScale = castOrigin != null ? castOrigin.localScale : Vector3.one;
-
-        Object fbxInstance = PrefabUtility.InstantiatePrefab(fbxPrefab);
-        GameObject fbxGO = fbxInstance as GameObject;
-        bool hasMesh = fbxGO != null && fbxGO.GetComponentInChildren<Renderer>() != null;
-        Object.DestroyImmediate(fbxGO);
-
-        if (!hasMesh)
-        {
-            EditorUtility.DisplayDialog("No Mesh Found",
-                "The FBX file contains only animation data (no mesh).\n\n" +
-                "The cube will be kept as the visual model. The Animator\n" +
-                "will be moved to Model Cube so animations apply to it.\n\n" +
-                "Run 'Tiny Wizard > Setup Player Animations' to finish setup.",
-                "OK");
-
-            if (castOrigin != null)
-                castOrigin.SetParent(modelCube, true);
-
-            Animator sourceAnim = player.GetComponent<Animator>();
-            if (sourceAnim != null)
-            {
-                Animator cubeAnim = modelCube.gameObject.AddComponent<Animator>();
-                cubeAnim.runtimeAnimatorController = sourceAnim.runtimeAnimatorController;
-                cubeAnim.avatar = sourceAnim.avatar;
-                Object.DestroyImmediate(sourceAnim);
-            }
-
-            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
-            return;
-        }
-
-        Vector3 savedPos = modelCube.localPosition;
-        Vector3 savedScale = modelCube.localScale;
-        Quaternion savedRot = modelCube.localRotation;
-
-        Object.DestroyImmediate(modelCube.gameObject);
-
-        GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(fbxPrefab, player.transform);
-        instance.name = "Model";
-        instance.transform.localPosition = savedPos;
-        instance.transform.localRotation = savedRot;
-        instance.transform.localScale = savedScale;
-
-        Animator instanceAnim = instance.GetComponent<Animator>();
-        if (instanceAnim != null)
-            Object.DestroyImmediate(instanceAnim);
-
-        if (castOrigin != null)
-        {
-            GameObject newCast = new GameObject("CastOrigin");
-            newCast.transform.SetParent(instance.transform, false);
-            newCast.transform.localPosition = savedCastPos;
-            newCast.transform.localScale = savedCastScale;
-        }
-
-        Animator playerAnim = player.GetComponent<Animator>();
-        if (playerAnim != null)
-        {
-            Animator newAnim = instance.AddComponent<Animator>();
-            newAnim.runtimeAnimatorController = playerAnim.runtimeAnimatorController;
-            newAnim.avatar = playerAnim.avatar;
-            Object.DestroyImmediate(playerAnim);
-        }
-
-        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
-        EditorUtility.DisplayDialog("Done", "Player model replaced with FBX mesh.\n\nRun 'Tiny Wizard > Setup Player Animations' to assign the controller and set up animations.", "OK");
+    private static void SaveClip(AnimationClip clip, string name, bool loop)
+    {
+        AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
+        settings.loopTime = loop;
+        AnimationUtility.SetAnimationClipSettings(clip, settings);
+        AssetDatabase.CreateAsset(clip, $"{CLIP_FOLDER}/{name}.anim");
     }
 }

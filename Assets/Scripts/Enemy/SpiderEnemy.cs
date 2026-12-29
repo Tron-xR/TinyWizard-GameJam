@@ -144,7 +144,11 @@ public class SpiderEnemy : EnemyBase
         {
             if (!hasLunged)
             {
+                // The lunge impact happens away from this position, so start the
+                // attack explicitly instead of going through the range-checked TryAttack.
+                attack.BeginAttack();
                 PerformLunge();
+                stateMachine.TransitionTo(EnemyStateMachine.EnemyState.Attack);
             }
         }
 

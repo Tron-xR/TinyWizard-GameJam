@@ -12,10 +12,16 @@ public class LevelGoal : MonoBehaviour
 
     [Header("Settings")]
     [SerializeField] private float winDelay = 2f;
+    [SerializeField] private AudioClip winSFX;
+
+    private bool won;
 
     private void OnTriggerEnter(Collider other)
     {
-        if (!other.CompareTag("Player")) return;
+        if (won || !other.CompareTag("Player")) return;
+        won = true;
+        if (winSFX != null && Camera.main != null)
+            AudioSource.PlayClipAtPoint(winSFX, Camera.main.transform.position);
         StartCoroutine(WinSequence());
     }
 
@@ -27,6 +33,9 @@ public class LevelGoal : MonoBehaviour
 
         if (winCanvas != null)
             winCanvas.SetActive(true);
+
+        // The level is finished, so there is nothing left to continue.
+        SaveManager.DeleteSave();
 
         Time.timeScale = 0.5f;
 

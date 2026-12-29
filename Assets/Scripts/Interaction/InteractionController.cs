@@ -14,11 +14,11 @@ using UnityEngine;
 /// - Camera: drag your Main Camera (raycast origin)
 /// - Interaction UI: drag the Canvas child with InteractionUI
 /// - Hold Point: drag the HoldPoint child under Player (for pickups)
-/// - Input Handler: auto-assigned if on the same GameObject
+/// - Input: drag the PlayerInputRouter (the builder assigns it)
 /// - Interaction Layer: create an "Interactable" layer for performance
 /// 
 /// Required on this GameObject:
-/// - PlayerInputHandler (already exists on Player from scene setup)
+/// - PlayerInputRouter
 /// </summary>
 public class InteractionController : MonoBehaviour
 {
@@ -26,7 +26,7 @@ public class InteractionController : MonoBehaviour
     [SerializeField] private Camera interactionCamera;
     [SerializeField] private InteractionUI interactionUI;
     [SerializeField] private Transform holdPoint;
-    [SerializeField] private PlayerInputHandler inputHandler;
+    [SerializeField] private PlayerInputRouter input;
 
     [Header("Hold Settings")]
     [SerializeField] private Vector3 holdPosition = new Vector3(0, 1.6f, 2.2f);
@@ -47,29 +47,48 @@ public class InteractionController : MonoBehaviour
 
     private void OnEnable()
     {
-        if (inputHandler == null)
-            inputHandler = GetComponent<PlayerInputHandler>();
+        if (input == null) input = GetComponent<PlayerInputRouter>();
 
+        if (input == null)
+        {
+            Debug.LogError(
+                "[InteractionController] No PlayerInputRouter assigned or present on the same " +
+                "GameObject. Interaction is disabled. Run " +
+                "'Tiny Wizard/Build Vertical Slice/5 - Rebuild Player Controls + Camera'.", this);
+        }
+        else
+        {
+            input.InteractPressed += OnInteractPressed;
+        }
+
+        // Both of these are assigned by the scene builder and both are meant to stay
+        // assigned. Falling back to Camera.main would silently bind the raycast to
+        // whichever camera happens to be tagged Main, which is the same class of hidden
+        // scene dependency the camera rig was rebuilt to remove, so a missing reference is
+        // reported instead of searched for. The hold point is still created as a last
+        // resort so an unconfigured prefab stays usable, but it says so.
         if (interactionCamera == null)
-            interactionCamera = Camera.main;
+        {
+            Debug.LogError(
+                "[InteractionController] No interaction camera assigned. Interaction is disabled. Run " +
+                "'Tiny Wizard/Build Vertical Slice/5 - Rebuild Player Controls + Camera'.", this);
+        }
 
-        if (inputHandler != null)
-            inputHandler.InteractPressed += OnInteractPressed;
-
-        // Create hold point if missing
         if (holdPoint == null)
         {
             GameObject hp = new GameObject("HoldPoint");
             hp.transform.SetParent(transform);
             hp.transform.localPosition = holdPosition;
             holdPoint = hp.transform;
+            Debug.LogWarning(
+                "[InteractionController] No hold point assigned, so a temporary one was created at runtime. " +
+                "Assign the HoldPoint child on the player so it survives a scene reload.", this);
         }
     }
 
     private void OnDisable()
     {
-        if (inputHandler != null)
-            inputHandler.InteractPressed -= OnInteractPressed;
+        if (input != null) input.InteractPressed -= OnInteractPressed;
     }
 
     // ===== UPDATE LOOP =====

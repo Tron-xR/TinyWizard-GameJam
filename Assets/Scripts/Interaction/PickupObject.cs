@@ -27,7 +27,6 @@ public class PickupObject : InteractableObject
     [Header("Pickup Settings")]
     [SerializeField] private float followSpeed = 15f;
     [SerializeField] private float rotationSpeed = 10f;
-    [SerializeField] private bool usePhysicsWhileHeld = false;
     [SerializeField] private float throwForceOnDrop = 2f;
 
     [Header("Drop Settings")]
@@ -104,9 +103,9 @@ public class PickupObject : InteractableObject
             rb.useGravity = false;
         }
 
-        // Make the collider a trigger so it doesn't push other objects
+        // A solid collider carried in front of the player blocks the player's own sweep.
         if (objectCollider != null)
-            objectCollider.isTrigger = usePhysicsWhileHeld;
+            objectCollider.isTrigger = true;
 
         // Set transform parent and snap precisely to the hold point
         transform.SetParent(activeController.HoldPoint);
@@ -134,10 +133,28 @@ public class PickupObject : InteractableObject
         // Detach from hold point
         transform.SetParent(null);
 
+        // The hold point can reach through a wall the player stands against.
+        Vector3 from = activeController.transform.position;
+        Vector3 reach = transform.position - from;
+        if (objectCollider != null)
+        {
+            float radius = objectCollider.bounds.extents.x;
+            foreach (RaycastHit hit in Physics.SphereCastAll(from, radius, reach.normalized, reach.magnitude,
+                         ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider.transform.IsChildOf(activeController.transform)) continue;
+                if (hit.distance < reach.magnitude) reach = reach.normalized * hit.distance;
+            }
+            transform.position = from + reach;
+        }
+
         // Re-enable physics
         if (rb != null)
         {
             rb.isKinematic = false;
+
+            // Dropped at a wall it overlaps the player; ease it out instead of firing it up.
+            rb.maxDepenetrationVelocity = 1f;
 
             if (enableGravityOnDrop)
                 rb.useGravity = true;

@@ -58,20 +58,29 @@ public class InteractionUI : MonoBehaviour
     }
 
     /// <summary>
-    /// Auto-find the InteractionPrompt text component if not assigned.
-    /// Searches children and then the entire scene.
+    /// Resolves the prompt label from this object's own hierarchy only.
+    /// <para>
+    /// The previous version fell back to <c>GameObject.Find("InteractionPrompt")</c>,
+    /// which searched the whole scene. That is not merely a style problem: a scene
+    /// with two prompt widgets makes the winner depend on creation order, so the
+    /// prompt could silently drive the wrong label. Restricting the search to the
+    /// children means an unresolved reference is an honest failure the validator
+    /// reports, rather than a coin flip.
+    /// </para>
     /// </summary>
     private void TryFindPromptText()
     {
-        promptText = GetComponentInChildren<Text>();
+        if (promptText != null) return;
+
+        promptText = GetComponentInChildren<Text>(true);
 
         if (promptText == null)
-        {
-            GameObject found = GameObject.Find("InteractionPrompt");
-            if (found != null)
-                promptText = found.GetComponent<Text>();
-        }
+            Debug.LogError(
+                $"[InteractionUI] '{name}' has no prompt Text assigned and none in its children, " +
+                "so interaction prompts will not appear. Assign the label, or re-run " +
+                "'Tiny Wizard/Build Vertical Slice/5 - Rebuild Player Controls + Camera'.", this);
     }
+
 
     // ===== PUBLIC METHODS =====
 

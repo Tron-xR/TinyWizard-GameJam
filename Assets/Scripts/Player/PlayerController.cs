@@ -1,211 +1,367 @@
 using UnityEngine;
 
+/// <summary>
+/// Camera-relative character movement on a kinematic Rigidbody.
+///
+/// Layering: this class never reads an InputAction. It asks
+/// <see cref="PlayerInputRouter"/> for an intent vector and produces motion.
+/// Keeping the two apart means binding changes cannot alter movement code, and
+/// movement code cannot bypass the router.
+///
+/// Physics: the body is kinematic and integrated with <c>MovePosition</c> in
+/// FixedUpdate, which is the architecture this project already used. A kinematic
+/// body is not integrated by the solver, so horizontal and vertical velocity are
+/// owned here and reported through <see cref="GetVelocity"/>. The obsolete
+/// <c>Rigidbody.velocity</c> property is never used.
+///
+/// Grounding is delegated to <see cref="GroundChecker"/>, which was already
+/// reliable, rather than duplicating a second raycast here.
+///
+/// All references are explicit. Nothing is resolved by scene-wide search, so a
+/// missing reference is a wiring bug that the static validator reports, not
+/// something this script papers over at runtime.
+/// </summary>
 public class PlayerController : MonoBehaviour
 {
     [Header("References")]
     [SerializeField] private Rigidbody rb;
     [SerializeField] private Animator animator;
     [SerializeField] private GroundChecker groundChecker;
-    [SerializeField] private PlayerInputHandler inputHandler;
+    [SerializeField] private PlayerInputRouter input;
+
+    [Tooltip("Yaw-only reference for movement direction. Should be the CameraPivot, " +
+             "not the camera itself, so pitch does not tilt the movement basis.")]
     [SerializeField] private Transform cameraTransform;
 
     [Header("Movement")]
-    [SerializeField] private float moveSpeed = 5f;
-    [SerializeField] private float acceleration = 20f;
-    [SerializeField] private float deceleration = 15f;
-    [SerializeField] private float airAcceleration = 8f;
-    [SerializeField] private float airDeceleration = 3f;
-
-    [Header("Sprint")]
+    [SerializeField] private float walkSpeed = 5f;
     [SerializeField] private float sprintSpeed = 8f;
-    [SerializeField] private float sprintAcceleration = 25f;
-
-    [Header("Jump")]
-    [SerializeField] private float jumpForce = 7f;
+    [Tooltip("How quickly horizontal speed reaches the target while grounded.")]
+    [SerializeField] private float acceleration = 20f;
+    [Tooltip("How quickly horizontal speed falls to zero while grounded.")]
+    [SerializeField] private float deceleration = 15f;
+    [Tooltip("Multiplier on acceleration and deceleration while airborne. 0 gives no air steering.")]
+    [SerializeField, Range(0f, 1f)] private float airControl = 0.4f;
 
     [Header("Rotation")]
-    [SerializeField] private float rotationSmoothTime = 0.1f;
+    [Tooltip("Degrees per second the body turns toward the movement direction.")]
+    [SerializeField] private float rotationSpeed = 720f;
     [SerializeField] private bool rotateToFaceMovement = true;
+
+    [Header("Jump & Gravity")]
+    [SerializeField] private float jumpForce = 7f;
+    [Tooltip("Multiplier on Physics.gravity. Higher falls faster.")]
+    [SerializeField] private float gravity = 1f;
 
     [Header("Collision")]
     [SerializeField] private LayerMask obstacleMask = -1;
 
-    [Header("Animation")]
-    [SerializeField] private float speedAnimationSmoothTime = 0.1f;
-
     private CapsuleCollider capsuleCollider;
-    private Vector3 moveVelocity = Vector3.zero;
-    private float verticalVelocity = 0f;
-    private float currentSpeed = 0f;
-    private float targetSpeed = 0f;
-    private float animationSpeed = 0f;
-    private float rotationVelocity = 0f;
-    private float animationSpeedVelocity = 0f;
 
-    private void OnEnable()
+    private Vector3 horizontalVelocity = Vector3.zero;
+    private float verticalVelocity = 0f;
+    private bool groundedLastStep;
+    private Vector3 faceDirection;
+    private float faceUntil = -1f;
+
+    /// <summary>Whether the player is touching ground, from <see cref="GroundChecker"/>.</summary>
+    public bool IsGrounded => groundChecker != null && groundChecker.IsGrounded;
+
+    /// <summary>Current planar speed in m/s. Consumed by <see cref="PlayerAnimation"/>.</summary>
+    public float CurrentSpeed => horizontalVelocity.magnitude;
+
+    /// <summary>True when the last FixedUpdate produced any horizontal movement.</summary>
+    public bool IsMoving => horizontalVelocity.sqrMagnitude > 0.0001f;
+
+    /// <summary>True while sprint is held and the player is grounded.</summary>
+    public bool IsSprinting => input != null && input.SprintHeld && IsGrounded;
+
+    private void Awake()
     {
         if (rb == null) rb = GetComponent<Rigidbody>();
         if (animator == null) animator = GetComponentInChildren<Animator>();
         if (groundChecker == null) groundChecker = GetComponent<GroundChecker>();
-        if (inputHandler == null) inputHandler = GetComponent<PlayerInputHandler>();
-        if (cameraTransform == null) cameraTransform = Camera.main?.transform;
+        if (input == null) input = GetComponent<PlayerInputRouter>();
         if (capsuleCollider == null) capsuleCollider = GetComponent<CapsuleCollider>();
 
+        // Kinematic body: movement is integrated by MovePosition below.
         rb.isKinematic = true;
         rb.useGravity = false;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.constraints = RigidbodyConstraints.FreezeRotation;
+    }
+
+    private void OnEnable()
+    {
         verticalVelocity = 0f;
-        moveVelocity = Vector3.zero;
+        horizontalVelocity = Vector3.zero;
     }
 
     private void FixedUpdate()
     {
         groundChecker.UpdateGroundCheck();
-        HandleMovement();
-        HandleJump();
-        ApplyGravity();
+        bool grounded = groundChecker.IsGrounded;
+
+        // Landing clears downward velocity so gravity does not accumulate while
+        // standing, which would launch the player on the next jump.
+        if (grounded && verticalVelocity <= 0f) verticalVelocity = 0f;
+        groundedLastStep = grounded;
+
+        UpdateHorizontalVelocity(grounded);
+        UpdateRotation();
+        ApplyGravity(grounded);
+        ApplyJump(grounded);
         ApplyMovement();
-        UpdateAnimations();
     }
 
-    private void ApplyGravity()
+    // ==================================================================
+    // MOVEMENT
+    // ==================================================================
+
+    private void UpdateHorizontalVelocity(bool grounded)
     {
-        if (groundChecker.IsGrounded && verticalVelocity <= 0f)
+        Vector2 move = input != null ? input.MoveInput : Vector2.zero;
+        bool sprinting = input != null && input.SprintHeld;
+
+        if (move.sqrMagnitude < 0.0004f)
         {
-            verticalVelocity = 0f;
+            Decelerate(grounded);
             return;
         }
-        verticalVelocity += Physics.gravity.y * Time.fixedDeltaTime;
+
+        Vector3 direction = CameraRelativeDirection(move);
+        float targetSpeed = sprinting ? sprintSpeed : walkSpeed;
+
+        float rate = acceleration * (grounded ? 1f : airControl);
+        horizontalVelocity = Vector3.MoveTowards(
+            horizontalVelocity,
+            direction * targetSpeed,
+            rate * Time.fixedDeltaTime);
     }
 
-    private void HandleJump()
+    private void Decelerate(bool grounded)
     {
-        if (inputHandler == null) return;
-        if (!inputHandler.ConsumeJump() || !groundChecker.IsGrounded) return;
-
-        verticalVelocity = jumpForce;
-        if (HasValidAnimator())
-            animator.SetTrigger("JumpTrigger");
+        float rate = deceleration * (grounded ? 1f : airControl);
+        horizontalVelocity = Vector3.MoveTowards(
+            horizontalVelocity,
+            Vector3.zero,
+            rate * Time.fixedDeltaTime);
     }
 
-    private void HandleMovement()
+    /// <summary>
+    /// Projects the input vector onto the camera's yaw-only basis. Pitch is
+    /// flattened out so looking down does not drive the player into the floor.
+    /// </summary>
+    private Vector3 CameraRelativeDirection(Vector2 move)
     {
-        Vector2 input = inputHandler.MoveInput;
-        bool isSprinting = inputHandler.IsSprinting;
+        Vector3 forward;
+        Vector3 right;
 
-        Vector3 forward = cameraTransform.forward;
-        Vector3 right = cameraTransform.right;
-
-        forward -= forward.y * Vector3.up;
-        right -= right.y * Vector3.up;
-        forward.Normalize();
-        right.Normalize();
-
-        Vector3 desiredDirection = (forward * input.y + right * input.x).normalized;
-
-        targetSpeed = isSprinting ? sprintSpeed : moveSpeed;
-        if (input.magnitude < 0.01f) targetSpeed = 0f;
-
-        Vector3 currentVelocityXZ = new Vector3(moveVelocity.x, 0, moveVelocity.z);
-        currentSpeed = currentVelocityXZ.magnitude;
-
-        if (input.magnitude > 0.01f)
+        if (cameraTransform != null)
         {
-            float accel = groundChecker.IsGrounded ? acceleration : airAcceleration;
-            if (isSprinting && groundChecker.IsGrounded) accel = sprintAcceleration;
-            float speed = Mathf.Lerp(currentSpeed, targetSpeed, accel * Time.fixedDeltaTime);
-            moveVelocity = desiredDirection * speed;
+            forward = cameraTransform.forward;
+            right = cameraTransform.right;
         }
         else
         {
-            float decel = groundChecker.IsGrounded ? deceleration : airDeceleration;
-            float speed = Mathf.Lerp(currentSpeed, 0f, decel * Time.fixedDeltaTime);
-            moveVelocity = currentVelocityXZ.normalized * speed;
+            // The builder always assigns this. A guard here keeps the player from
+            // sliding in an arbitrary direction on a partially wired scene.
+            forward = transform.forward;
+            right = transform.right;
         }
 
-        if (rotateToFaceMovement && input.magnitude > 0.01f)
-            RotateTowards(desiredDirection);
+        forward.y = 0f;
+        right.y = 0f;
+        forward.Normalize();
+        right.Normalize();
+
+        Vector3 direction = forward * move.y + right * move.x;
+        if (direction.sqrMagnitude > 1f) direction.Normalize();
+        return direction;
     }
 
-    private void RotateTowards(Vector3 direction)
+    private void UpdateRotation()
     {
+        bool facing = Time.time < faceUntil;
+        if (!facing && (!rotateToFaceMovement || horizontalVelocity.sqrMagnitude < 0.0004f)) return;
+
+        Vector3 direction = facing ? faceDirection : horizontalVelocity;
+        direction.y = 0f;
         float targetAngle = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
-        float angle = Mathf.SmoothDampAngle(transform.eulerAngles.y, targetAngle, ref rotationVelocity, rotationSmoothTime);
-        rb.MoveRotation(Quaternion.Euler(0, angle, 0));
+        float angle = Mathf.MoveTowardsAngle(
+            transform.eulerAngles.y, targetAngle, rotationSpeed * (facing ? 3f : 1f) * Time.fixedDeltaTime);
+
+        // MoveRotation, not transform.rotation: the body owns its orientation.
+        rb.MoveRotation(Quaternion.Euler(0f, angle, 0f));
+    }
+
+    // ==================================================================
+    // VERTICAL
+    // ==================================================================
+
+    private void ApplyGravity(bool grounded)
+    {
+        if (grounded) return;
+        verticalVelocity += Physics.gravity.y * gravity * Time.fixedDeltaTime;
+    }
+
+    private void ApplyJump(bool grounded)
+    {
+        if (input == null || !grounded) return;
+        if (!input.ConsumeJump()) return;
+
+        verticalVelocity = jumpForce;
+
+        if (HasValidAnimator()) animator.SetTrigger("JumpTrigger");
     }
 
     private void ApplyMovement()
     {
-        Vector3 hMove = moveVelocity * Time.fixedDeltaTime;
-        float yMove = verticalVelocity * Time.fixedDeltaTime;
+        float dt = Time.fixedDeltaTime;
 
-        Vector3 safeH = SlideMove(hMove);
+        Vector3 horizontalStep = horizontalVelocity * dt;
+        Vector3 resolvedHorizontal = SlideMove(horizontalStep);
 
-        rb.MovePosition(rb.position + new Vector3(safeH.x, yMove, safeH.z));
-    }
-
-    private Vector3 SlideMove(Vector3 hMove)
-    {
-        if (hMove.magnitude < 0.0001f) return Vector3.zero;
-
-        float radius = capsuleCollider.radius;
-        Vector3 center = rb.position + capsuleCollider.center;
-        float halfH = capsuleCollider.height * 0.5f - capsuleCollider.radius;
-        Vector3 top = center + Vector3.up * halfH;
-        Vector3 bottom = center - Vector3.up * halfH;
-        Vector3 dir = hMove.normalized;
-        float castDist = hMove.magnitude + 0.02f;
-
-        RaycastHit hit;
-        if (Physics.CapsuleCast(top, bottom, radius, dir, out hit, castDist, obstacleMask, QueryTriggerInteraction.Ignore))
+        // If sliding reduced the horizontal step, correct the stored velocity so it
+        // does not keep claiming speed the player is not actually achieving.
+        float achieved = resolvedHorizontal.magnitude / Mathf.Max(dt, 0.0001f);
+        if (achieved < horizontalVelocity.magnitude)
         {
-            if (hit.normal.y > 0.7f)
-                return Vector3.zero;
-
-            float safe = Mathf.Max(0f, hit.distance - 0.02f);
-            safe = Mathf.Min(safe, hMove.magnitude);
-            Vector3 slideDir = Vector3.ProjectOnPlane(dir, hit.normal).normalized;
-            float remaining = hMove.magnitude - safe;
-            return dir * safe + slideDir * remaining;
+            Vector3 dir = horizontalVelocity.sqrMagnitude > 0.0001f
+                ? horizontalVelocity.normalized
+                : Vector3.zero;
+            horizontalVelocity = dir * achieved;
         }
 
-        return hMove;
+        Vector3 position = rb.position + resolvedHorizontal;
+        rb.MovePosition(position + Vector3.up * SweepVertical(position, verticalVelocity * dt));
     }
 
-    private void UpdateAnimations()
+    /// <summary>
+    /// Stops vertical motion at floors and ceilings. A kinematic body is not stopped
+    /// by the solver, so without this the player falls through anything it lands on.
+    /// </summary>
+    private float SweepVertical(Vector3 position, float step)
     {
-        float targetNorm = inputHandler.MoveInput.magnitude * (inputHandler.IsSprinting ? sprintSpeed / moveSpeed : 1f);
-        animationSpeed = Mathf.SmoothDamp(animationSpeed, targetNorm, ref animationSpeedVelocity, speedAnimationSmoothTime);
+        if (Mathf.Abs(step) < 1e-6f || capsuleCollider == null) return step;
 
-        if (HasValidAnimator())
+        GetCapsule(position, out Vector3 top, out Vector3 bottom, out float radius);
+
+        if (!Physics.CapsuleCast(top, bottom, radius, Vector3.up * Mathf.Sign(step), out RaycastHit hit,
+                Mathf.Abs(step) + 0.02f, obstacleMask, QueryTriggerInteraction.Ignore))
         {
-            animator.SetFloat("Speed", animationSpeed);
-            animator.SetBool("IsGrounded", groundChecker.IsGrounded);
+            return step;
         }
+
+        verticalVelocity = 0f;
+        return Mathf.Sign(step) * Mathf.Max(hit.distance - 0.02f, 0f);
     }
 
-    public float GetCurrentSpeed()
+    private void GetCapsule(Vector3 position, out Vector3 top, out Vector3 bottom, out float radius)
     {
-        return new Vector3(moveVelocity.x, 0, moveVelocity.z).magnitude;
+        radius = capsuleCollider.radius;
+        Vector3 center = position + capsuleCollider.center;
+        float halfHeight = Mathf.Max(capsuleCollider.height * 0.5f - radius, 0f);
+        top = center + Vector3.up * halfHeight;
+        bottom = center - Vector3.up * halfHeight;
     }
 
-    public bool IsGrounded => groundChecker.IsGrounded;
-
-    public void Launch(Vector3 velocity)
+    /// <summary>
+    /// Capsule-cast sweep that stops at walls and slides along them. Walkable
+    /// surfaces are slid along too, which is what carries the capsule up over the
+    /// rim of a ledge it has landed on.
+    /// </summary>
+    private Vector3 SlideMove(Vector3 step)
     {
-        moveVelocity = new Vector3(velocity.x, 0, velocity.z);
-        verticalVelocity = Mathf.Max(velocity.y, verticalVelocity);
+        if (step.sqrMagnitude < 1e-8f) return Vector3.zero;
+        if (capsuleCollider == null) return step;
+
+        GetCapsule(rb.position, out Vector3 top, out Vector3 bottom, out float radius);
+
+        Vector3 dir = step.normalized;
+        float castDistance = step.magnitude + 0.02f;
+
+        if (!Physics.CapsuleCast(top, bottom, radius, dir, out RaycastHit hit,
+                castDistance, obstacleMask, QueryTriggerInteraction.Ignore))
+        {
+            return step;
+        }
+
+        // Treat an overhang as a wall. Sliding along its underside would push the player
+        // down through the floor; only gravity moves the player down.
+        Vector3 normal = hit.normal;
+        if (normal.y < 0f) normal = new Vector3(normal.x, 0f, normal.z).normalized;
+
+        float safe = Mathf.Clamp(hit.distance - 0.02f, 0f, step.magnitude);
+        Vector3 moved = dir * safe;
+        Vector3 slideDir = Vector3.ProjectOnPlane(dir, normal);
+        if (normal == Vector3.zero || slideDir.sqrMagnitude < 0.0001f) return moved;
+
+        slideDir.Normalize();
+        float remaining = step.magnitude - safe;
+        if (Physics.CapsuleCast(top + moved, bottom + moved, radius, slideDir, out hit,
+                remaining + 0.02f, obstacleMask, QueryTriggerInteraction.Ignore))
+        {
+            remaining = Mathf.Clamp(hit.distance - 0.02f, 0f, remaining);
+        }
+
+        return moved + slideDir * remaining;
     }
 
-    public Vector3 GetVelocity()
-    {
-        Vector3 vel = moveVelocity;
-        vel.y = verticalVelocity;
-        return vel;
-    }
+    // ==================================================================
+    // ANIMATION
+    // ==================================================================
 
     private bool HasValidAnimator()
     {
         return animator != null && animator.runtimeAnimatorController != null;
     }
+
+    // ==================================================================
+    // PUBLIC API
+    // ==================================================================
+
+    /// <summary>Planar speed in m/s. Preserved for <see cref="PlayerAnimation"/>.</summary>
+    public float GetCurrentSpeed() => horizontalVelocity.magnitude;
+
+    /// <summary>Turns the body toward a direction briefly, even while moving another way.</summary>
+    public void Face(Vector3 direction)
+    {
+        faceDirection = direction;
+        faceUntil = Time.time + 0.4f;
+    }
+
+    /// <summary>
+    /// Applies an external impulse, e.g. a <c>PushableObject</c>. The upward
+    /// component is only applied when it would lift the player, so a sideways
+    /// shove cannot cause a floaty hop.
+    /// </summary>
+    public void Launch(Vector3 velocity)
+    {
+        horizontalVelocity = new Vector3(velocity.x, 0f, velocity.z);
+        if (velocity.y > 0f) verticalVelocity = velocity.y;
+    }
+
+    /// <summary>
+    /// Moves the player instantly and stops all motion. Both positions are set because
+    /// assigning only the transform is undone by the next MovePosition.
+    /// </summary>
+    public void Teleport(Vector3 position)
+    {
+        rb.position = position;
+        transform.position = position;
+        horizontalVelocity = Vector3.zero;
+        verticalVelocity = 0f;
+    }
+
+    /// <summary>Full velocity including vertical. Preserved for external readers.</summary>
+    public Vector3 GetVelocity()
+    {
+        Vector3 v = horizontalVelocity;
+        v.y = verticalVelocity;
+        return v;
+    }
+
+    /// <summary>True if the last completed FixedUpdate was grounded.</summary>
+    public bool WasGroundedLastStep => groundedLastStep;
 }

@@ -15,30 +15,49 @@ public class MainMenuController : MonoBehaviour
 
     private void OnEnable()
     {
-        Cursor.lockState = CursorLockMode.None;
-        Cursor.visible = true;
+        // Cursor state is owned by CursorController so it is not set independently
+        // here. The gameplay scene re-locks on load, so this does not need to undo
+        // anything on the way back.
+        CursorController.UnlockForMenu();
 
         if (continueButton != null)
             continueButton.SetActive(SaveManager.HasSave());
     }
 
+    /// <summary>
+    /// Latches gameplay input before the scene finishes loading, so the first frame
+    /// of gameplay already has the cursor locked and movement accepted.
+    /// </summary>
+    public static void OnGameplaySceneLoading()
+    {
+        Time.timeScale = 1f;
+        CursorController.LockForGameplay();
+    }
+
     public void Play()
     {
+        SceneManager.sceneLoaded += OnGameplaySceneEntered;
         SceneManager.LoadScene(gameSceneName);
     }
 
     public void Continue()
     {
         SaveManager.SaveData data = SaveManager.Load();
-        if (data != null)
-        {
-            SceneManager.sceneLoaded += OnSceneLoadedForContinue;
-            SceneManager.LoadScene(gameSceneName);
-        }
-        else
-        {
-            Play();
-        }
+
+        // Always latch the cursor, even with no save to restore. Leaving it unlocked
+        // because there was nothing to load is a real bug, not a shortcut.
+        SceneManager.sceneLoaded += OnGameplaySceneEntered;
+
+        if (data != null) SceneManager.sceneLoaded += OnSceneLoadedForContinue;
+        else Debug.Log("[MainMenuController] No save found. Starting a new game.");
+
+        SceneManager.LoadScene(gameSceneName);
+    }
+
+    private static void OnGameplaySceneEntered(Scene scene, LoadSceneMode mode)
+    {
+        SceneManager.sceneLoaded -= OnGameplaySceneEntered;
+        OnGameplaySceneLoading();
     }
 
     private void OnSceneLoadedForContinue(Scene scene, LoadSceneMode mode)

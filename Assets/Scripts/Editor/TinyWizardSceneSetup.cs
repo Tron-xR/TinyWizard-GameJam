@@ -49,7 +49,7 @@ public class TinyWizardSceneSetup
         PlayerInput playerInput = playerRoot.AddComponent<PlayerInput>();
         playerInput.defaultActionMap = "Player";
         playerInput.defaultControlScheme = "Keyboard&Mouse";
-        playerRoot.AddComponent<PlayerInputHandler>();
+        playerRoot.AddComponent<PlayerInputRouter>();
         playerRoot.AddComponent<GroundChecker>();
         playerRoot.AddComponent<PlayerController>();
 

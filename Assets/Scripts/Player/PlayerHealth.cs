@@ -28,11 +28,22 @@ public class PlayerHealth : MonoBehaviour, IDamageable
     private float flashTimer = 0f;
     private bool isFlashing = false;
 
+    private Vector3 spawnPosition;
+    private PlayerController controller;
+    private PlayerInputRouter input;
+
     public float CurrentHealth => currentHealth;
     public float MaxHealth => maxHealth;
     public float HealthPercent => maxHealth > 0f ? currentHealth / maxHealth : 0f;
     public bool IsDead => isDead;
     public bool IsInvincible => invincibleTimer > 0f;
+
+    private void Awake()
+    {
+        spawnPosition = transform.position;
+        controller = GetComponent<PlayerController>();
+        input = GetComponent<PlayerInputRouter>();
+    }
 
     private void OnEnable()
     {
@@ -86,8 +97,24 @@ public class PlayerHealth : MonoBehaviour, IDamageable
         OnHealthChanged?.Invoke(currentHealth, maxHealth);
     }
 
+    /// <summary>Restores a saved value. Heal() cannot, because it only ever adds.</summary>
+    public void SetHealth(float value)
+    {
+        if (isDead) return;
+
+        currentHealth = Mathf.Clamp(value, 1f, maxHealth);
+        OnHealthChanged?.Invoke(currentHealth, maxHealth);
+    }
+
     public void Respawn()
     {
+        if (isDead)
+        {
+            CancelInvoke(nameof(Respawn));
+            if (controller != null) controller.Teleport(spawnPosition);
+            if (input != null) input.SetGameplayInputEnabled(true);
+        }
+
         isDead = false;
         currentHealth = maxHealth;
         invincibleTimer = invincibilityTime;
@@ -115,6 +142,8 @@ public class PlayerHealth : MonoBehaviour, IDamageable
 
         if (isFlashing)
             EndHitFlash();
+
+        if (input != null) input.SetGameplayInputEnabled(false);
 
         OnPlayerDeath?.Invoke();
         Invoke(nameof(Respawn), respawnDelay);

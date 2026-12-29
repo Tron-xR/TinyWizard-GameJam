@@ -149,11 +149,14 @@ public class PushableObject : InteractableObject
             return;
         }
 
-        if (requirePlayerMovement && activeController.TryGetComponent(out PlayerInputHandler inputHandler))
+        // Only push when the player is actually moving. Uses the achieved speed on the
+        // controller rather than the raw input vector, so a player holding a key while
+        // pressed against a wall does not keep shoving.
+        if (requirePlayerMovement &&
+            activeController.TryGetComponent(out PlayerController controller) &&
+            controller.CurrentSpeed < 0.05f)
         {
-            // Only push when the player is actually moving
-            if (inputHandler.MoveInput.magnitude < 0.05f)
-                return;
+            return;
         }
 
         // Calculate push direction

@@ -25,10 +25,14 @@ public class GroundChecker : MonoBehaviour
 
     public void UpdateGroundCheck()
     {
-        Vector3 origin = GetFeetPosition() + Vector3.up * 0.1f;
-        int mask = groundLayer & ~(1 << gameObject.layer);
+        // A sphere, not a ray from the centre, so the player is still grounded when
+        // only the rim of the capsule rests on a ledge. The cast starts inside the
+        // player's own capsule, and PhysX skips colliders a cast starts inside.
+        float radius = capsuleCollider.radius * 0.9f;
+        Vector3 origin = GetFeetPosition() + Vector3.up * (0.1f + radius);
         RaycastHit hitInfo;
-        isGrounded = Physics.Raycast(origin, Vector3.down, out hitInfo, checkDistance, mask);
+        isGrounded = Physics.SphereCast(origin, radius, Vector3.down, out hitInfo, checkDistance,
+            groundLayer, QueryTriggerInteraction.Ignore);
         lastGroundDistance = isGrounded ? hitInfo.distance : checkDistance;
     }
 

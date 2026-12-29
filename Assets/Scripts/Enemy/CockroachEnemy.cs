@@ -154,9 +154,9 @@ public class CockroachEnemy : EnemyBase
         }
     }
 
-    public override void TakeDamage(float amount, Vector3 hitPoint, Vector3 hitNormal)
+    public override void OnDamaged(Vector3 hitPoint, Vector3 hitNormal)
     {
-        base.TakeDamage(amount, hitPoint, hitNormal);
+        base.OnDamaged(hitPoint, hitNormal);
 
         // Cockroaches are startled by damage — speed up briefly
         if (stateMachine.IsAlive && navMeshAgent != null)

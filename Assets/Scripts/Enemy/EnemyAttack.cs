@@ -25,6 +25,13 @@ public class EnemyAttack : MonoBehaviour
     [SerializeField] private float attackRadius = 0.5f; // OverlapSphere radius
     [SerializeField] private LayerMask targetLayers = -1;
 
+    [Header("Timing Fallback")]
+    [Tooltip("Delay from attack start to the damage frame when no animation event drives it.")]
+    [SerializeField] private float autoHitDelay = 0.15f;
+    [Tooltip("Hard limit on a single attack. Stops the enemy being stuck in Attack forever if OnAttackFinished is never called.")]
+    [SerializeField] private float maxAttackDuration = 0.6f;
+    [SerializeField] private bool useAnimationEvents = true;
+
     [Header("Attack Point")]
     [SerializeField] private Transform attackPoint; // where to center the hit detection
     [SerializeField] private Vector3 attackPointOffset = Vector3.zero;
@@ -48,6 +55,7 @@ public class EnemyAttack : MonoBehaviour
     private float lastAttackTime = -Mathf.Infinity;
     private bool isAttacking = false;
     private bool hasHitThisAttack = false;
+    private float attackStartTime = 0f;
 
     public float AttackRange => attackRange;
     public float AttackDamage => attackDamage;
@@ -83,6 +91,17 @@ public class EnemyAttack : MonoBehaviour
     }
 
     /// <summary>
+    /// Begin an attack without a range check.
+    /// Used by enemies with custom attack movement (Spider lunge, Fly dive) where
+    /// the impact happens away from the start position.
+    /// </summary>
+    public void BeginAttack()
+    {
+        if (isAttacking) return;
+        StartAttack();
+    }
+
+    /// <summary>
     /// Called by animation event at the moment of impact.
     /// </summary>
     public void OnAttackHit()
@@ -100,8 +119,8 @@ public class EnemyAttack : MonoBehaviour
 
         foreach (Collider hit in hits)
         {
-            // Don't hit self
-            if (hit.transform.root == cachedTransform.root) continue;
+            // Don't hit self or other enemies
+            if (hit.GetComponentInParent<EnemyBase>() != null) continue;
 
             // Try to damage via IDamageable
             IDamageable damageable = hit.GetComponentInParent<IDamageable>();
@@ -128,6 +147,25 @@ public class EnemyAttack : MonoBehaviour
     }
 
     /// <summary>
+    /// Fallback timing so an attack still resolves without animation events.
+    /// Enemies that ship without an attack animation would otherwise never
+    /// apply damage, and OnAttackFinished() would never arrive, leaving the
+    /// state machine stuck in Attack forever.
+    /// </summary>
+    private void Update()
+    {
+        if (!isAttacking) return;
+
+        float elapsed = Time.time - attackStartTime;
+
+        if (!useAnimationEvents && !hasHitThisAttack && elapsed >= autoHitDelay)
+            OnAttackHit();
+
+        if (elapsed >= maxAttackDuration)
+            EndAttack();
+    }
+
+    /// <summary>
     /// Called by animation event when the attack animation finishes.
     /// </summary>
     public void OnAttackFinished()
@@ -142,6 +180,7 @@ public class EnemyAttack : MonoBehaviour
         isAttacking = true;
         hasHitThisAttack = false;
         lastAttackTime = Time.time;
+        attackStartTime = Time.time;
 
         OnAttack?.Invoke();
     }

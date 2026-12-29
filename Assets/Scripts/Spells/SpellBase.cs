@@ -47,7 +47,10 @@ public abstract class SpellBase : MonoBehaviour
         if (IsOnCooldown)
             return false;
 
-        if (spellManager != null && spellManager.HasMana && spellManager.CurrentMana < manaCost)
+        // Compare the mana value directly. The previous guard also required
+        // HasMana, which is `CurrentMana > 0f`, so at exactly zero mana the
+        // && short-circuited and the cast was allowed through for free.
+        if (spellManager != null && spellManager.CurrentMana < manaCost)
             return false;
 
         StartCast(origin, direction);

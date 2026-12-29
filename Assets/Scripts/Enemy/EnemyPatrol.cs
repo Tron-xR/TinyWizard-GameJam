@@ -38,6 +38,7 @@ public class EnemyPatrol : MonoBehaviour
 
     // Runtime state
     private int currentWaypointIndex = 0;
+    private Vector3[] positions = new Vector3[0];
     private float waitTimer = 0f;
     private bool isWaiting = false;
     private bool isPatrolling = false;
@@ -52,6 +53,11 @@ public class EnemyPatrol : MonoBehaviour
     {
         enemyBase = enemy;
         navMeshAgent = enemy.Agent;
+
+        // The waypoints are children of the enemy, so their live positions move with it
+        // and could never be reached.
+        positions = System.Array.ConvertAll(waypoints ?? new Transform[0],
+            point => point != null ? point.position : transform.position);
     }
 
     // ===== PUBLIC API =====
@@ -61,7 +67,7 @@ public class EnemyPatrol : MonoBehaviour
     /// </summary>
     public void StartPatrol()
     {
-        if (!HasWaypoints) return;
+        if (!HasWaypoints || positions.Length == 0) return;
 
         isPatrolling = true;
         isWaiting = false;
@@ -96,7 +102,7 @@ public class EnemyPatrol : MonoBehaviour
     /// </summary>
     public void UpdatePatrol()
     {
-        if (!isPatrolling || !HasWaypoints) return;
+        if (!isPatrolling || !HasWaypoints || positions.Length == 0) return;
 
         // Handle waiting at waypoint
         if (isWaiting)
@@ -113,7 +119,9 @@ public class EnemyPatrol : MonoBehaviour
         }
 
         // Check if we reached the current waypoint
-        float dist = Vector3.Distance(transform.position, waypoints[currentWaypointIndex].position);
+        Vector3 toWaypoint = positions[currentWaypointIndex] - transform.position;
+        toWaypoint.y = 0f;
+        float dist = toWaypoint.magnitude;
 
         if (dist <= waypointReachedDistance)
         {
@@ -130,7 +138,7 @@ public class EnemyPatrol : MonoBehaviour
         // Rotate toward waypoint while moving
         if (!isWaiting && waypoints.Length > 0)
         {
-            enemyBase.RotateTowards(waypoints[currentWaypointIndex].position);
+            enemyBase.RotateTowards(positions[currentWaypointIndex]);
         }
     }
 
@@ -139,16 +147,14 @@ public class EnemyPatrol : MonoBehaviour
     /// </summary>
     public Vector3 GetNearestWaypoint(Vector3 position)
     {
-        if (!HasWaypoints) return transform.position;
+        if (!HasWaypoints || positions.Length == 0) return transform.position;
 
         int nearestIndex = 0;
         float nearestDist = float.MaxValue;
 
         for (int i = 0; i < waypoints.Length; i++)
         {
-            if (waypoints[i] == null) continue;
-
-            float dist = Vector3.Distance(position, waypoints[i].position);
+            float dist = Vector3.Distance(position, positions[i]);
             if (dist < nearestDist)
             {
                 nearestDist = dist;
@@ -157,14 +163,14 @@ public class EnemyPatrol : MonoBehaviour
         }
 
         currentWaypointIndex = nearestIndex;
-        return waypoints[nearestIndex].position;
+        return positions[nearestIndex];
     }
 
     // ===== PRIVATE METHODS =====
 
     private void MoveToNextWaypoint()
     {
-        if (!HasWaypoints) return;
+        if (!HasWaypoints || positions.Length == 0) return;
 
         if (randomPatrol)
         {
@@ -205,7 +211,7 @@ public class EnemyPatrol : MonoBehaviour
 
         if (navMeshAgent != null && navMeshAgent.isOnNavMesh)
         {
-            navMeshAgent.SetDestination(waypoints[index].position);
+            navMeshAgent.SetDestination(positions[index]);
         }
     }
 

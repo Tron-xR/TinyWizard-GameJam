@@ -1,11 +1,10 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 public class AttackSpell : SpellBase
 {
     [Header("Damage")]
     [SerializeField] private float damageAmount = 30f;
-    [SerializeField] private float hitRadius = 2f;
+    [SerializeField] private float hitRadius = 1f;
 
     [Header("Projectile")]
     [SerializeField] private SpellProjectile projectilePrefab;
@@ -24,28 +23,16 @@ public class AttackSpell : SpellBase
         Vector3 direction = GetCastDirection();
 
         SpellProjectile proj = Instantiate(projectilePrefab, origin, Quaternion.LookRotation(direction));
-        proj.Launch(direction * projectileSpeed, 0, 0, 0, OnProjectileHit);
+        proj.Launch(direction * projectileSpeed, spellManager.transform, OnProjectileHit);
     }
 
+    /// <summary>From the hand toward the point under the crosshair.</summary>
     private Vector3 GetCastDirection()
     {
-        Camera cam = Camera.main;
-        if (cam == null) return transform.forward;
-
-        Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = cam.ScreenPointToRay(mousePos);
-        Vector3 origin = spellManager.CastOrigin != null
-            ? spellManager.CastOrigin.position
-            : spellManager.transform.position;
-
-        RaycastHit hit;
-        if (Physics.Raycast(ray, out hit, 100f, targetLayers))
-        {
-            return (hit.point - origin).normalized;
-        }
-
-        return cam.transform.forward;
+        if (spellManager != null) return spellManager.CastDirection;
+        return transform.forward;
     }
+
 
     private void OnProjectileHit(Vector3 hitPoint)
     {
@@ -60,6 +47,8 @@ public class AttackSpell : SpellBase
 
         foreach (Collider hit in hits)
         {
+            if (hit.transform.IsChildOf(spellManager.transform)) continue;
+
             IDamageable damageable = hit.GetComponentInParent<IDamageable>();
             if (damageable != null)
                 damageable.TakeDamage(damageAmount, center, Vector3.up);

@@ -20,9 +20,13 @@ public class TutorialManager : MonoBehaviour
     [Header("Settings")]
     [SerializeField] private bool resetOnReload = false;
 
-    private PlayerInputHandler inputHandler;
+    [Header("Input")]
+    [Tooltip("Required. The builder assigns the Player's router. No scene-wide search.")]
+    [SerializeField] private PlayerInputRouter input;
+
     private int currentPromptIndex = 0;
     private bool isShowing = false;
+    private bool interactPressed = false;
 
     private void OnEnable()
     {
@@ -32,7 +36,21 @@ public class TutorialManager : MonoBehaviour
             return;
         }
 
-        inputHandler = FindFirstObjectByType<PlayerInputHandler>();
+        if (input == null) input = GetComponent<PlayerInputRouter>();
+
+        // Subscribe to the Input System instead of polling Input.GetButtonDown,
+        // which is legacy input and is not allowed in this project.
+        if (input == null)
+        {
+            Debug.LogError(
+                "[TutorialManager] No PlayerInputRouter assigned or present on the same GameObject. " +
+                "Move and Interact prompts will never dismiss. Run " +
+                "'Tiny Wizard/Build Vertical Slice/5 - Rebuild Player Controls + Camera'.", this);
+        }
+        else
+        {
+            input.InteractPressed += HandleInteractPressed;
+        }
 
         foreach (TutorialPrompt prompt in prompts)
         {
@@ -50,16 +68,21 @@ public class TutorialManager : MonoBehaviour
         TutorialPrompt current = prompts[currentPromptIndex];
         bool shouldDismiss = false;
 
-        if (current.dismissOnMove && inputHandler != null && inputHandler.MoveInput.magnitude > 0.1f)
+        if (current.dismissOnMove && input != null && input.MoveInput.magnitude > 0.1f)
             shouldDismiss = true;
 
-        if (current.dismissOnInteract && inputHandler != null && Input.GetButtonDown("Fire1"))
+        if (current.dismissOnInteract && interactPressed)
             shouldDismiss = true;
 
         if (shouldDismiss)
         {
             DismissCurrent();
         }
+    }
+
+    private void HandleInteractPressed()
+    {
+        interactPressed = true;
     }
 
     public void ShowNextPrompt()
@@ -95,9 +118,17 @@ public class TutorialManager : MonoBehaviour
         if (prompts[currentPromptIndex].promptCanvas != null)
             prompts[currentPromptIndex].promptCanvas.SetActive(false);
 
+        // Consume the press so it does not also dismiss the next prompt.
+        interactPressed = false;
+
         isShowing = false;
         currentPromptIndex++;
         ShowNextPrompt();
+    }
+
+    private void OnDisable()
+    {
+        if (input != null) input.InteractPressed -= HandleInteractPressed;
     }
 
     private void CompleteTutorial()

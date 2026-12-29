@@ -69,7 +69,7 @@ public class HealthSetupWindow : EditorWindow
         Debug.Log("PlayerHealth added to Player.");
     }
 
-    private static void CreateHealthUI()
+    internal static void CreateHealthUI()
     {
         Canvas canvas = FindFirstObjectByType<Canvas>();
         if (canvas == null)
@@ -109,6 +109,8 @@ public class HealthSetupWindow : EditorWindow
         GameObject fillObj = new GameObject("HealthBar_Fill", typeof(RectTransform), typeof(CanvasRenderer));
         fillObj.transform.SetParent(healthUIObj.transform, false);
         Image fillImage = fillObj.AddComponent<Image>();
+        // Without a sprite, Image ignores Filled and always draws the full rectangle.
+        fillImage.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
         fillImage.type = Image.Type.Filled;
         fillImage.fillMethod = Image.FillMethod.Horizontal;
         fillImage.fillAmount = 1f;
@@ -124,8 +126,6 @@ public class HealthSetupWindow : EditorWindow
         textObj.transform.SetParent(healthUIObj.transform, false);
         Text healthText = textObj.AddComponent<Text>();
         healthText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        if (healthText.font == null)
-            healthText.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
         healthText.fontSize = 14;
         healthText.alignment = TextAnchor.MiddleCenter;
         healthText.color = Color.white;
@@ -137,13 +137,41 @@ public class HealthSetupWindow : EditorWindow
         textRT.offsetMin = Vector2.zero;
         textRT.offsetMax = Vector2.zero;
 
+        GameObject overlay = new GameObject("DeathOverlay", typeof(RectTransform), typeof(CanvasRenderer));
+        overlay.transform.SetParent(canvas.transform, false);
+        Image overlayImage = overlay.AddComponent<Image>();
+        overlayImage.color = new Color(0.3f, 0f, 0f, 0.6f);
+        overlayImage.raycastTarget = false;
+        Stretch(overlay);
+
+        GameObject deathTextObj = new GameObject("DeathText", typeof(RectTransform), typeof(CanvasRenderer));
+        deathTextObj.transform.SetParent(overlay.transform, false);
+        Text deathText = deathTextObj.AddComponent<Text>();
+        deathText.font = healthText.font;
+        deathText.fontSize = 64;
+        deathText.alignment = TextAnchor.MiddleCenter;
+        deathText.color = Color.white;
+        deathText.text = "YOU DIED";
+        Stretch(deathTextObj);
+        overlay.SetActive(false);
+
         SerializedObject so = new SerializedObject(healthUI);
+        so.FindProperty("deathOverlay").objectReferenceValue = overlay;
         so.FindProperty("healthFill").objectReferenceValue = fillImage;
         so.FindProperty("healthText").objectReferenceValue = healthText;
         so.ApplyModifiedProperties();
 
         EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
         Debug.Log("Health UI created successfully.");
+    }
+
+    private static void Stretch(GameObject go)
+    {
+        RectTransform rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
     }
 
     private static void WireReferences()

@@ -2,158 +2,72 @@ using UnityEngine;
 
 /// <summary>
 /// Fly enemy type.
-/// 
-/// Role: Flying annoyance — patrols in the air, circles the player, dive-bombs.
-/// 
-/// Behaviour:
-/// - Flying movement (uses FlyingEnemyMovement)
-/// - Circles around player when in chase mode
-/// - Dive attack: swoops down toward player
-/// - Erratic, buzzing movement pattern
-/// - Retreats upward between attacks
-/// 
-/// Animator Parameters:
-/// - FlySpeed (float)   : flight speed
-/// - IsAttacking (bool)  : currently attacking
-/// - HitTrigger          : hit reaction
-/// - IsDead (bool)       : death state
-/// 
-/// Inspector Defaults:
-/// - Move Speed: 3.5
-/// - Chase Speed: 5
-/// - Fly Height: 2.5
-/// - Attack Range: 1.5
-/// - Health: 20 (very fragile)
+///
+/// Circles the player out of reach, hangs still for a moment as a warning, then dives at
+/// the player and climbs away again.
 /// </summary>
 public class FlyEnemy : EnemyBase
 {
     [Header("=== FLY SPECIFIC ===")]
 
     [Header("Flight Settings")]
-    [SerializeField] private float flyHeight = 2.5f;
-    [SerializeField] private float hoverAmplitude = 0.4f;
+    [Tooltip("Height of the body above the ground while cruising.")]
+    [SerializeField] private float flyHeight = 2.2f;
+    [SerializeField] private float hoverAmplitude = 0.3f;
     [SerializeField] private float hoverFrequency = 2f;
-    [SerializeField] private float circleRadius = 4f;
+    [SerializeField] private float circleRadius = 2.5f;
     [SerializeField] private float circleSpeed = 2f;
 
     [Header("Dive Attack")]
-    [SerializeField] private float diveSpeed = 10f;
+    [Tooltip("Pause before the dive that gives the player time to react.")]
+    [SerializeField] private float windupDuration = 0.4f;
+    [SerializeField] private float diveSpeed = 9f;
+    [Tooltip("A dive that has not connected after this long is abandoned.")]
     [SerializeField] private float diveDuration = 0.6f;
-    [SerializeField] private float retreatHeight = 4f;
     [SerializeField] private float minDiveCooldown = 2f;
 
-    [Header("Erratic Movement")]
-    [SerializeField] private float erraticStrength = 1f;
-    [SerializeField] private float erraticChangeInterval = 0.3f;
-
-    // References
-    private FlyingEnemyMovement flyingMovement;
-
-    // Runtime
-    private float diveTimer = 0f;
-    private bool isDiving = false;
-    private float lastDiveTime = -Mathf.Infinity;
-    private float circleAngle = 0f;
-    private Vector3 erraticOffset = Vector3.zero;
-    private float erraticTimer = 0f;
-
-    bool canDive => Time.time >= lastDiveTime + minDiveCooldown;
+    private FlyingEnemyMovement flight;
+    private float circleAngle;
+    private float phaseTimer;
+    private bool isDiving;
+    private float nextDiveTime;
 
     protected override void Awake()
     {
-        // Set fly-specific defaults
-        moveSpeed = 3.5f;
-        chaseSpeed = 5f;
-        idleDuration = 1f;
-
         base.Awake();
 
-        // Get or add flying movement component
-        flyingMovement = GetComponent<FlyingEnemyMovement>();
-        if (flyingMovement == null)
-            flyingMovement = gameObject.AddComponent<FlyingEnemyMovement>();
+        flight = GetComponent<FlyingEnemyMovement>();
+        if (flight == null) flight = gameObject.AddComponent<FlyingEnemyMovement>();
     }
 
     protected override void Start()
     {
-        // Initialize flying movement before base Start
-        if (flyingMovement != null)
-        {
-            flyingMovement.Initialize(this);
-        }
-
+        flight.Initialize(this, flyHeight, hoverAmplitude, hoverFrequency);
         base.Start();
 
-        // Start buzzing sound
         if (audioHandler != null)
             audioHandler.StartIdleLoop();
     }
 
     protected override void Update()
     {
-        // Override standard Update to include flying movement
-        if (!isInitialized) return;
-        if (!stateMachine.IsAlive) return;
-
-        // Update flying movement every frame
-        if (flyingMovement != null)
-        {
-            flyingMovement.UpdateFlyingMovement();
-        }
-
-        UpdateCurrentState();
-
-        // Detection with flying
-        if (detection != null && detection.enabled)
-            detection.CheckDetection(playerTransform);
-
-        // Animation
-        if (enemyAnimator != null)
-        {
-            enemyAnimator.UpdateAnimations(stateMachine.CurrentState, navMeshAgent != null ? navMeshAgent.velocity.magnitude : moveSpeed);
-        }
-    }
-
-    protected override void HandleEnterPatrol()
-    {
-        base.HandleEnterPatrol();
-
-        // Flying patrol: move between waypoints at flying height
-        if (patrol != null && patrol.HasWaypoints)
-        {
-            Vector3 wp = patrol.GetNearestWaypoint(cachedTransform.position);
-            flyingMovement?.SetDestination(wp);
-        }
-    }
-
-    protected override void UpdatePatrol()
-    {
-        if (patrol != null)
-        {
-            patrol.UpdatePatrol();
-
-            // Update flying destination to current patrol target
-            if (flyingMovement != null && navMeshAgent != null && navMeshAgent.hasPath)
-            {
-                flyingMovement.SetDestination(navMeshAgent.destination);
-            }
-        }
-
-        // Erratic movement during patrol
-        UpdateErraticMovement();
+        if (CanAct && !isDiving) flight.Hover();
+        base.Update();
     }
 
     protected override void HandleEnterChase()
     {
         base.HandleEnterChase();
+        StopAgent();
 
-        circleAngle = 0f;
+        if (playerTransform != null)
+        {
+            Vector3 fromPlayer = cachedTransform.position - playerTransform.position;
+            circleAngle = Mathf.Atan2(fromPlayer.z, fromPlayer.x);
+        }
 
         if (audioHandler != null)
-        {
-            audioHandler.StopLoopingSounds();
             audioHandler.StartChaseLoop();
-        }
     }
 
     protected override void UpdateChase()
@@ -164,52 +78,29 @@ public class FlyEnemy : EnemyBase
             return;
         }
 
-        float distToPlayer = Vector3.Distance(cachedTransform.position, playerTransform.position);
+        circleAngle += circleSpeed * Time.deltaTime;
+        Vector3 orbit = new Vector3(Mathf.Cos(circleAngle), 0f, Mathf.Sin(circleAngle)) * circleRadius;
+        flight.FlyTo(playerTransform.position + orbit, chaseSpeed);
+        RotateTowards(playerTransform.position);
 
-        if (canDive && distToPlayer <= (attack != null ? attack.AttackRange * 2f : 3f))
+        Vector3 flat = playerTransform.position - cachedTransform.position;
+        flat.y = 0f;
+        if (Time.time >= nextDiveTime && flat.magnitude <= circleRadius + 1f)
         {
-            // Start dive attack
             stateMachine.TransitionTo(EnemyStateMachine.EnemyState.Attack);
             return;
         }
 
-        // Circle around player
-        circleAngle += circleSpeed * Time.deltaTime;
-
-        // Calculate circle position at fly height above player
-        Vector3 circlePos = playerTransform.position + Vector3.up * flyHeight;
-        circlePos += new Vector3(
-            Mathf.Cos(circleAngle) * circleRadius,
-            Mathf.Sin(circleAngle * 0.5f) * hoverAmplitude, // slight vertical oscillation
-            Mathf.Sin(circleAngle) * circleRadius
-        );
-
-        // Add erratic movement
-        circlePos += GetErraticOffset();
-
-        // Set flying destination
-        flyingMovement?.SetDestination(circlePos);
-
-        // Rotate to face player
-        RotateTowards(playerTransform.position);
-
-        // Check lost player
         if (detection != null && !detection.IsPlayerInChaseRange(playerTransform))
-        {
             stateMachine.TransitionTo(EnemyStateMachine.EnemyState.ReturnToPatrol);
-        }
     }
 
     protected override void HandleEnterAttack()
     {
         base.HandleEnterAttack();
 
-        isDiving = true;
-        diveTimer = 0f;
-        lastDiveTime = Time.time;
-
-        if (enemyAnimator != null)
-            enemyAnimator.TriggerAttack();
+        isDiving = false;
+        phaseTimer = 0f;
 
         if (audioHandler != null)
             audioHandler.PlayAttackSound();
@@ -217,61 +108,43 @@ public class FlyEnemy : EnemyBase
 
     protected override void UpdateAttack()
     {
-        if (!isDiving)
+        if (playerTransform == null || attack == null)
         {
-            base.UpdateAttack();
+            EndDive();
             return;
         }
 
-        diveTimer += Time.deltaTime;
+        phaseTimer += Time.deltaTime;
+        RotateTowards(playerTransform.position);
 
-        if (playerTransform != null)
+        if (!isDiving)
         {
-            if (diveTimer <= diveDuration * 0.5f)
-            {
-                // Dive TOWARD player
-                Vector3 diveTarget = playerTransform.position + Vector3.up * 0.5f;
-                flyingMovement?.SetDestination(diveTarget);
+            if (phaseTimer < windupDuration) return;
 
-                // Increase speed during dive
-                if (navMeshAgent != null)
-                    navMeshAgent.speed = diveSpeed;
-
-                RotateTowards(diveTarget);
-            }
-            else
-            {
-                // Retreat upward
-                Vector3 retreatTarget = playerTransform.position + Vector3.up * retreatHeight;
-                retreatTarget += (cachedTransform.position - playerTransform.position).normalized * circleRadius * 0.5f;
-                flyingMovement?.SetDestination(retreatTarget);
-
-                if (navMeshAgent != null)
-                    navMeshAgent.speed = chaseSpeed;
-            }
-
-            // Apply damage at the peak of dive
-            if (diveTimer >= diveDuration * 0.4f && diveTimer <= diveDuration * 0.6f)
-            {
-                if (attack != null)
-                {
-                    attack.OnAttackHit();
-                }
-            }
+            isDiving = true;
+            phaseTimer = 0f;
+            attack.BeginAttack();
         }
 
-        // End dive
-        if (diveTimer >= diveDuration)
+        flight.DiveAt(playerTransform.position, diveSpeed);
+
+        if (Vector3.Distance(Center, playerTransform.position) <= attack.AttackRange)
         {
-            isDiving = false;
-            diveTimer = 0f;
-
-            // Reset nav speed
-            if (navMeshAgent != null)
-                navMeshAgent.speed = chaseSpeed;
-
-            stateMachine.TransitionTo(EnemyStateMachine.EnemyState.Chase);
+            attack.OnAttackHit();
+            EndDive();
         }
+        else if (phaseTimer >= diveDuration || !attack.IsAttacking)
+        {
+            EndDive();
+        }
+    }
+
+    private void EndDive()
+    {
+        isDiving = false;
+        nextDiveTime = Time.time + minDiveCooldown;
+        if (attack != null) attack.OnAttackFinished();
+        stateMachine.TransitionTo(EnemyStateMachine.EnemyState.Chase);
     }
 
     protected override void HandleEnterReturnToPatrol()
@@ -279,51 +152,14 @@ public class FlyEnemy : EnemyBase
         base.HandleEnterReturnToPatrol();
 
         if (audioHandler != null)
-        {
-            audioHandler.StopLoopingSounds();
             audioHandler.StartIdleLoop();
-        }
-
-        // Return at flying height
-        if (patrol != null && patrol.HasWaypoints)
-        {
-            Vector3 returnTarget = patrol.GetNearestWaypoint(cachedTransform.position);
-            returnTarget.y += flyHeight;
-            flyingMovement?.SetDestination(returnTarget);
-        }
     }
 
     protected override void HandleEnterDead()
     {
         base.HandleEnterDead();
 
-        // Fly falls to ground on death — disable flying movement
-        if (flyingMovement != null)
-            flyingMovement.enabled = false;
-
         if (audioHandler != null)
             audioHandler.StopLoopingSounds();
-    }
-
-    // ===== ERRATIC MOVEMENT =====
-
-    private void UpdateErraticMovement()
-    {
-        erraticTimer += Time.deltaTime;
-        if (erraticTimer >= erraticChangeInterval)
-        {
-            erraticTimer = 0f;
-            erraticOffset = new Vector3(
-                Random.Range(-1f, 1f),
-                Random.Range(-0.5f, 0.5f),
-                Random.Range(-1f, 1f)
-            ) * erraticStrength;
-        }
-    }
-
-    private Vector3 GetErraticOffset()
-    {
-        UpdateErraticMovement();
-        return erraticOffset;
     }
 }

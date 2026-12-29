@@ -71,15 +71,15 @@ public class InteractionSetupHelper
         so2.FindProperty("holdPoint").objectReferenceValue = holdPoint;
         so2.ApplyModifiedProperties();
 
-        // === 5. FIND OR CREATE INPUT HANDLER ===
-        PlayerInputHandler inputHandler = player.GetComponent<PlayerInputHandler>();
-        if (inputHandler == null)
+        // === 5. FIND OR CREATE INPUT ROUTER ===
+        PlayerInputRouter router = player.GetComponent<PlayerInputRouter>();
+        if (router == null)
         {
-            inputHandler = player.AddComponent<PlayerInputHandler>();
+            router = player.AddComponent<PlayerInputRouter>();
         }
 
         SerializedObject so3 = new SerializedObject(controller);
-        so3.FindProperty("inputHandler").objectReferenceValue = inputHandler;
+        so3.FindProperty("input").objectReferenceValue = router;
         so3.ApplyModifiedProperties();
 
         // === 6. CREATE CANVAS + INTERACTION PROMPT ===

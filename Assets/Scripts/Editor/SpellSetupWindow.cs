@@ -79,11 +79,7 @@ public class SpellSetupWindow : EditorWindow
         }
 
         UnityEngine.GameObject projPrefab = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/Prefabs/SpellProjectile.prefab");
-        UnityEngine.GameObject bouncePrefab = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/Prefabs/BouncePad.prefab");
-        UnityEngine.GameObject icePrefab = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/Prefabs/IcePlatform.prefab");
         EditorGUILayout.LabelField("SpellProjectile prefab:", projPrefab != null ? "OK" : "Missing");
-        EditorGUILayout.LabelField("BouncePad prefab:", bouncePrefab != null ? "OK" : "Missing");
-        EditorGUILayout.LabelField("IcePlatform prefab:", icePrefab != null ? "OK" : "Missing");
     }
 
     private void SetupSpellManager()
@@ -99,14 +95,22 @@ public class SpellSetupWindow : EditorWindow
         if (sm == null)
             sm = player.AddComponent<SpellManager>();
 
-        PlayerInputHandler input = player.GetComponent<PlayerInputHandler>();
+        PlayerInputRouter router = player.GetComponent<PlayerInputRouter>();
         Animator anim = player.GetComponent<Animator>();
 
+        // The cast direction comes from the camera pivot, which lives outside the
+        // player, so it is found here rather than by a runtime search.
+        Transform cameraPivot = Camera.main != null
+            ? Camera.main.transform.parent
+            : null;
+
         SerializedObject so = new SerializedObject(sm);
-        if (input != null)
-            so.FindProperty("inputHandler").objectReferenceValue = input;
+        if (router != null)
+            so.FindProperty("input").objectReferenceValue = router;
         if (anim != null)
             so.FindProperty("playerAnimator").objectReferenceValue = anim;
+        if (cameraPivot != null)
+            so.FindProperty("castDirectionSource").objectReferenceValue = cameraPivot;
         so.ApplyModifiedProperties();
 
         EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
@@ -121,8 +125,8 @@ public class SpellSetupWindow : EditorWindow
         SpellManager sm = player.GetComponent<SpellManager>();
         if (sm == null) return;
 
-        string[] spellNames = { "AttackSpell", "FreezeSpell", "BounceSpell" };
-        System.Type[] spellTypes = { typeof(AttackSpell), typeof(FreezeSpell), typeof(BounceSpell) };
+        string[] spellNames = { "AttackSpell", "LightningSpell", "ShockwaveSpell" };
+        System.Type[] spellTypes = { typeof(AttackSpell), typeof(LightningSpell), typeof(ShockwaveSpell) };
 
         SerializedObject so = new SerializedObject(sm);
         SerializedProperty spellList = so.FindProperty("spells");
@@ -192,8 +196,6 @@ public class SpellSetupWindow : EditorWindow
     {
         EnsurePrefabDirectory();
         CreateSpellProjectilePrefab();
-        CreateBouncePadPrefab();
-        CreatePadPrefab("IcePlatform", new Vector3(2f, 0.15f, 2f));
         AssetDatabase.Refresh();
         Debug.Log("All prefabs created!");
     }
@@ -215,15 +217,6 @@ public class SpellSetupWindow : EditorWindow
         go.name = "SpellProjectile";
         Object.DestroyImmediate(go.GetComponent<Collider>());
 
-        SphereCollider col = go.AddComponent<SphereCollider>();
-        col.isTrigger = true;
-        col.radius = 0.5f;
-
-        Rigidbody rb = go.GetComponent<Rigidbody>();
-        if (rb == null) rb = go.AddComponent<Rigidbody>();
-        rb.isKinematic = true;
-        rb.useGravity = false;
-
         go.AddComponent<SpellProjectile>();
 
         go.transform.localScale = Vector3.one * 0.3f;
@@ -233,75 +226,19 @@ public class SpellSetupWindow : EditorWindow
         Debug.Log("Created SpellProjectile.prefab");
     }
 
-    private void CreateBouncePadPrefab()
-    {
-        string path = "Assets/Prefabs/BouncePad.prefab";
-        UnityEngine.GameObject existing = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>(path);
-        if (existing != null)
-            AssetDatabase.DeleteAsset(path);
-
-        UnityEngine.GameObject go = UnityEngine.GameObject.CreatePrimitive(PrimitiveType.Cube);
-        go.name = "BouncePad";
-        go.transform.localScale = new Vector3(1.5f, 0.1f, 1.5f);
-
-        BoxCollider col = go.GetComponent<BoxCollider>();
-        col.isTrigger = true;
-        col.size = new Vector3(3, 20, 3);
-
-        go.AddComponent<BouncePad>();
-
-        PrefabUtility.SaveAsPrefabAsset(go, path);
-        Object.DestroyImmediate(go);
-        Debug.Log("Created BouncePad.prefab with BouncePad script and trigger.");
-    }
-
-    private void CreatePadPrefab(string name, Vector3 scale)
-    {
-        string path = $"Assets/Prefabs/{name}.prefab";
-        UnityEngine.GameObject existing = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>(path);
-        if (existing != null)
-            AssetDatabase.DeleteAsset(path);
-
-        UnityEngine.GameObject go = UnityEngine.GameObject.CreatePrimitive(PrimitiveType.Cube);
-        go.name = name;
-        go.transform.localScale = scale;
-
-        PrefabUtility.SaveAsPrefabAsset(go, path);
-        Object.DestroyImmediate(go);
-        Debug.Log($"Created {name}.prefab");
-    }
-
     private void AssignPrefabsToSpells()
     {
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         if (player == null) return;
 
         AttackSpell attack = player.GetComponentInChildren<AttackSpell>();
-        FreezeSpell freeze = player.GetComponentInChildren<FreezeSpell>();
-        BounceSpell bounce = player.GetComponentInChildren<BounceSpell>();
 
         UnityEngine.GameObject projPrefab = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/Prefabs/SpellProjectile.prefab");
-        UnityEngine.GameObject bouncePrefab = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/Prefabs/BouncePad.prefab");
-        UnityEngine.GameObject icePrefab = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/Prefabs/IcePlatform.prefab");
 
         if (attack != null && projPrefab != null)
         {
             SerializedObject so = new SerializedObject(attack);
             so.FindProperty("projectilePrefab").objectReferenceValue = projPrefab;
-            so.ApplyModifiedProperties();
-        }
-
-        if (freeze != null && icePrefab != null)
-        {
-            SerializedObject so = new SerializedObject(freeze);
-            so.FindProperty("icePlatformPrefab").objectReferenceValue = icePrefab;
-            so.ApplyModifiedProperties();
-        }
-
-        if (bounce != null && bouncePrefab != null)
-        {
-            SerializedObject so = new SerializedObject(bounce);
-            so.FindProperty("bouncePadPrefab").objectReferenceValue = bouncePrefab;
             so.ApplyModifiedProperties();
         }
 
