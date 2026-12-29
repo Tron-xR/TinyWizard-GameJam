@@ -11,7 +11,7 @@ Third-person controller with Unity's NEW Input System, Rigidbody physics, third-
 1. Open `Assets/Scenes/SampleScene.unity`
 2. Menu: **Tiny Wizard** → **Setup Scene** (creates Player hierarchy, floor, camera, light, and CameraPivot)
 3. Menu: **Tiny Wizard** → **Create Animator Controller** (creates `Assets/Animations/PlayerController.controller`)
-4. Select Player in Hierarchy → assign `Assets/Input/TinyWizardControls.inputactions` to PlayerInput's Actions field
+4. Select Player in Hierarchy → assign `Assets/InputSystem_Actions.inputactions` to PlayerInput's Actions field
 5. Select Player → child Model → assign `PlayerController.controller` to its Animator
 6. Press Play
 
@@ -34,11 +34,11 @@ Third-person controller with Unity's NEW Input System, Rigidbody physics, third-
 ```
 Assets/
 ├── Input/
-│   └── TinyWizardControls.inputactions    ← All input bindings
+│   └── InputSystem_Actions.inputactions  ← All input bindings
 ├── Scripts/
 │   ├── Player/
 │   │   ├── PlayerController.cs            ← Movement, rotation, animator integration
-│   │   ├── PlayerInputHandler.cs          ← Event-driven input bridge
+│   │   ├── PlayerInputRouter.cs            ← Event-driven input bridge
 │   │   └── GroundChecker.cs               ← Multi-raycast ground detection
 │   ├── Camera/
 │   │   └── ThirdPersonCamera.cs           ← Smooth follow, mouse orbit, zoom
@@ -60,12 +60,12 @@ Assets/
 
 The controller follows a modular, event-driven architecture:
 
-- **PlayerInputHandler** — single dependency on `PlayerInput`. Caches 8 InputAction references. Dispatches continuous input (Move, Look, Sprint, Zoom) as properties and one-shot actions (Jump, Interact, CastSpell, Pause) as C# events.
+- **PlayerInputRouter** — the only consumer of the `Player` action map. Resolves `InputSystem_Actions.inputactions` by name. Continuous intent (Move, Look, Zoom, Sprint) is polled as properties; one-shot actions (Jump, Interact, CastSpell, Pause, SpellSlot1-3) are C# events. Also gates gameplay input during cutscenes and menus.
 - **PlayerController** — subscribes to input events. Uses Rigidbody physics (no CharacterController). Camera-relative movement. SmoothDamp rotation. Ground check via GroundChecker.
 - **GroundChecker** — 3 raycasts in a circle, `rb.position`-based, 50ms grounded buffer, visual gizmos.
 - **ThirdPersonCamera** — Standalone CameraPivot GameObject (not child of camera). Configurable sensitivity, distance, zoom range, and follow damping.
 
-No component reads `Input` or `InputActions` directly — all input flows through PlayerInputHandler.
+No component reads `Input` or `InputActions` directly — all input flows through PlayerInputRouter.
 
 ---
 
@@ -76,7 +76,7 @@ No component reads `Input` or `InputActions` directly — all input flows throug
 - **NEW Input System** — event-driven, not polling. Keyboard, mouse, and gamepad
 - **Ground detection** — multi-raycast with configurable count, radius, and distance
 - **Animator integration** — smooth speed/velocity blending, jump/fall states
-- **Modular architecture** — zero coupling between PlayerController, PlayerInputHandler, and GroundChecker
+- **Modular architecture** — zero coupling between PlayerController, PlayerInputRouter, and GroundChecker
 - **Giant Kitchen Builder** — editor tool to spawn a low-poly kitchen (player is mouse-scale)
 
 ---
@@ -120,8 +120,8 @@ No component reads `Input` or `InputActions` directly — all input flows throug
 Freeze rotation must be set on Rigidbody → Constraints → Freeze Position X/Y/Z checked. PlayerController does this automatically in `OnEnable`.
 
 ### Won't move with WASD
-- Verify PlayerInput has `TinyWizardControls.inputactions` assigned
-- Check PlayerInputHandler logs a warning at startup if actions are null
+- Verify PlayerInput has `InputSystem_Actions.inputactions` assigned
+- Check PlayerInputRouter logs an error at startup if the action asset is missing
 
 ### Jump doesn't work
 - Verify GroundChecker shows green spheres near the ground
