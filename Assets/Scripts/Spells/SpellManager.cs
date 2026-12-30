@@ -6,6 +6,9 @@ public class SpellManager : MonoBehaviour
     [Header("Spell List")]
     [SerializeField] private List<SpellBase> spells = new List<SpellBase>();
 
+    [Tooltip("How many spells from the top of the list the player has learned at this level.")]
+    [SerializeField] private int unlockedSpells = 3;
+
     [Header("Mana System")]
     [SerializeField] private bool useMana = false;
     [SerializeField] private float maxMana = 100f;
@@ -41,6 +44,7 @@ public class SpellManager : MonoBehaviour
     public SpellBase ActiveSpell => spells.Count > 0 ? spells[activeSpellIndex] : null;
     public int ActiveSpellIndex => activeSpellIndex;
     public int SpellCount => spells.Count;
+    public int UnlockedSpellCount => Mathf.Min(unlockedSpells, spells.Count);
     public float CurrentMana => currentMana;
     public float MaxMana => maxMana;
     public bool HasMana => currentMana > 0f;
@@ -91,7 +95,7 @@ public class SpellManager : MonoBehaviour
 
     public void SwitchToSpell(int index)
     {
-        if (index < 0 || index >= spells.Count) return;
+        if (index < 0 || index >= UnlockedSpellCount) return;
         activeSpellIndex = index;
         OnSpellSwitched?.Invoke(activeSpellIndex);
     }

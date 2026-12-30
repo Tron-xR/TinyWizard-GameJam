@@ -121,6 +121,17 @@ InteractableObject / PickupObject / PushableObject
 
 Distance must be evaluated from the player, not from the camera.
 
+### Puzzles
+
+`PuzzleSwitch` (`SpellTarget`, `PressurePlate`, `SequencePuzzle`) reports on/off, and
+`PuzzleMover` slides a gate, bridge or platform while all its switches are on.
+`LevelGuide` shows the hint for the current section and returns the player to its
+checkpoint after a fall.
+
+Player size is the scale of the Player transform. Movement, ground checks and camera
+distance follow it. `LevelGoal.growTo` grows the player, and `SpellManager.unlockedSpells`
+sets how many spells a level allows.
+
 ## 7. UI Event Flow
 
 ```text
@@ -146,6 +157,7 @@ Future saves should be extended deliberately. Do not serialize transient runtime
 Existing tools:
 - `Tiny Wizard/Setup Scene`
 - `Tiny Wizard/Setup Player Animations`
+- `Tiny Wizard/Build Wizard Model`
 - `Tiny Wizard/Replace Player Model`
 - `Tiny Wizard/Build Giant Kitchen`
 - `Tiny Wizard/Setup Interaction System`

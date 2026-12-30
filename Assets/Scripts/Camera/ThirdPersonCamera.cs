@@ -100,6 +100,9 @@ public class ThirdPersonCamera : MonoBehaviour
     /// <summary>True when references resolved and the camera is updating.</summary>
     public bool IsReady => ready;
 
+    /// <summary>Size of the followed body. Distances scale with it, so framing survives growing.</summary>
+    private float Scale => target.lossyScale.y;
+
     private void Awake()
     {
         Camera cam = GetComponent<Camera>();
@@ -191,7 +194,7 @@ public class ThirdPersonCamera : MonoBehaviour
 
     private void FollowTarget()
     {
-        Vector3 desired = target.position + Vector3.up * heightOffset;
+        Vector3 desired = target.position + Vector3.up * (heightOffset * Scale);
         cameraPivot.position = Vector3.SmoothDamp(
             cameraPivot.position, desired, ref followVelocity, followSmoothTime);
     }
@@ -206,12 +209,12 @@ public class ThirdPersonCamera : MonoBehaviour
         Quaternion pivotRotation = Quaternion.Euler(pitch, yaw, 0f);
         Vector3 back = pivotRotation * Vector3.back;
 
-        float allowed = targetDistance;
+        float allowed = targetDistance * Scale;
 
-        if (Physics.SphereCast(cameraPivot.position, collisionRadius, back, out RaycastHit hit,
-                targetDistance, collisionLayers, QueryTriggerInteraction.Ignore))
+        if (Physics.SphereCast(cameraPivot.position, collisionRadius * Scale, back, out RaycastHit hit,
+                targetDistance * Scale, collisionLayers, QueryTriggerInteraction.Ignore))
         {
-            allowed = Mathf.Max(0f, hit.distance - collisionBuffer - cameraNear);
+            allowed = Mathf.Max(0f, hit.distance - collisionBuffer * Scale - cameraNear);
         }
 
         currentDistance = Mathf.SmoothDamp(
@@ -251,8 +254,8 @@ public class ThirdPersonCamera : MonoBehaviour
 
         followVelocity = Vector3.zero;
         distanceVelocity = 0f;
-        currentDistance = targetDistance;
-        cameraPivot.position = target.position + Vector3.up * heightOffset;
+        currentDistance = targetDistance * Scale;
+        cameraPivot.position = target.position + Vector3.up * (heightOffset * Scale);
         ApplyBaseTransform();
     }
 }

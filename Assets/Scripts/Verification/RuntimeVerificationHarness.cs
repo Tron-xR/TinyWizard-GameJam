@@ -907,6 +907,9 @@ public class RuntimeVerificationHarness : MonoBehaviour
 			SceneManager.LoadScene("MainMenu");
 			yield return WaitForScene("MainMenu");
 			Click("PlayButton");
+			yield return WaitForScene("Level1");
+			Check("Play starts the first level", SceneManager.GetActiveScene().name == "Level1", SceneManager.GetActiveScene().name);
+			SceneManager.LoadScene("TinyWizard");
 			yield return WaitForScene("TinyWizard");
 			// Enemies would interfere with exact checks here; the second visit keeps them.
 			UnityEngine.Object.FindFirstObjectByType<EnemySpawner>().gameObject.SetActive(false);

@@ -267,3 +267,11 @@ Do not tag a version if:
 - a core system is only editor-functional,
 - required prefabs are missing,
 - the main gameplay loop cannot be completed.
+
+## Level 1 Playthrough
+
+`PlayModeVerifier.RunLevel1` solves Level 1 from start to finish through the input router.
+Set `LEVEL1_SHOTS` to a folder to save a picture at each step.
+
+Last run 2026-12-30: 27 pass / 0 fail. Regression run the same day: harness 255 pass / 0 fail,
+inspector 222 pass / 0 fail. Not yet played by hand.

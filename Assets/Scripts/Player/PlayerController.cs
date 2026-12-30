@@ -67,7 +67,13 @@ public class PlayerController : MonoBehaviour
     /// <summary>Whether the player is touching ground, from <see cref="GroundChecker"/>.</summary>
     public bool IsGrounded => groundChecker != null && groundChecker.IsGrounded;
 
-    /// <summary>Current planar speed in m/s. Consumed by <see cref="PlayerAnimation"/>.</summary>
+    /// <summary>
+    /// Body size. Every speed here is in body units, so a smaller wizard moves and jumps in
+    /// proportion and the animations still match.
+    /// </summary>
+    private float Scale => transform.lossyScale.y;
+
+    /// <summary>Current planar speed in m/s at full size. Consumed by <see cref="PlayerAnimation"/>.</summary>
     public float CurrentSpeed => horizontalVelocity.magnitude;
 
     /// <summary>True when the last FixedUpdate produced any horizontal movement.</summary>
@@ -219,12 +225,12 @@ public class PlayerController : MonoBehaviour
     {
         float dt = Time.fixedDeltaTime;
 
-        Vector3 horizontalStep = horizontalVelocity * dt;
+        Vector3 horizontalStep = horizontalVelocity * (dt * Scale);
         Vector3 resolvedHorizontal = SlideMove(horizontalStep);
 
         // If sliding reduced the horizontal step, correct the stored velocity so it
         // does not keep claiming speed the player is not actually achieving.
-        float achieved = resolvedHorizontal.magnitude / Mathf.Max(dt, 0.0001f);
+        float achieved = resolvedHorizontal.magnitude / Mathf.Max(dt * Scale, 0.0001f);
         if (achieved < horizontalVelocity.magnitude)
         {
             Vector3 dir = horizontalVelocity.sqrMagnitude > 0.0001f
@@ -234,7 +240,7 @@ public class PlayerController : MonoBehaviour
         }
 
         Vector3 position = rb.position + resolvedHorizontal;
-        rb.MovePosition(position + Vector3.up * SweepVertical(position, verticalVelocity * dt));
+        rb.MovePosition(position + Vector3.up * SweepVertical(position, verticalVelocity * dt * Scale));
     }
 
     /// <summary>
@@ -259,9 +265,9 @@ public class PlayerController : MonoBehaviour
 
     private void GetCapsule(Vector3 position, out Vector3 top, out Vector3 bottom, out float radius)
     {
-        radius = capsuleCollider.radius;
-        Vector3 center = position + capsuleCollider.center;
-        float halfHeight = Mathf.Max(capsuleCollider.height * 0.5f - radius, 0f);
+        radius = capsuleCollider.radius * Scale;
+        Vector3 center = position + capsuleCollider.center * Scale;
+        float halfHeight = Mathf.Max(capsuleCollider.height * 0.5f * Scale - radius, 0f);
         top = center + Vector3.up * halfHeight;
         bottom = center - Vector3.up * halfHeight;
     }
@@ -340,6 +346,15 @@ public class PlayerController : MonoBehaviour
     {
         horizontalVelocity = new Vector3(velocity.x, 0f, velocity.z);
         if (velocity.y > 0f) verticalVelocity = velocity.y;
+    }
+
+    /// <summary>Changes body size with the feet kept in place, so growing does not sink into the floor.</summary>
+    public void SetSize(float size)
+    {
+        float feet = capsuleCollider.height * 0.5f - capsuleCollider.center.y;
+        float lift = (size - Scale) * feet;
+        transform.localScale = Vector3.one * size;
+        Teleport(rb.position + Vector3.up * lift);
     }
 
     /// <summary>

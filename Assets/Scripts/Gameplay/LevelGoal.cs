@@ -7,6 +7,9 @@ public class LevelGoal : MonoBehaviour
     [Header("Level")]
     [SerializeField] private string nextSceneName = "MainMenu";
 
+    [Tooltip("Size the player grows to on finishing. 0 leaves the size alone.")]
+    [SerializeField] private float growTo = 0f;
+
     [Header("UI")]
     [SerializeField] private GameObject winCanvas;
 
@@ -22,10 +25,10 @@ public class LevelGoal : MonoBehaviour
         won = true;
         if (winSFX != null && Camera.main != null)
             AudioSource.PlayClipAtPoint(winSFX, Camera.main.transform.position);
-        StartCoroutine(WinSequence());
+        StartCoroutine(WinSequence(other.GetComponent<PlayerController>()));
     }
 
-    private IEnumerator WinSequence()
+    private IEnumerator WinSequence(PlayerController player)
     {
         PauseManager pause = FindFirstObjectByType<PauseManager>();
         if (pause != null)
@@ -34,14 +37,30 @@ public class LevelGoal : MonoBehaviour
         if (winCanvas != null)
             winCanvas.SetActive(true);
 
-        // The level is finished, so there is nothing left to continue.
-        SaveManager.DeleteSave();
+        // After the last level there is nothing left to continue.
+        if (nextSceneName == "MainMenu") SaveManager.DeleteSave();
+        else SaveManager.SaveLevelStart(nextSceneName);
 
         Time.timeScale = 0.5f;
 
-        yield return new WaitForSecondsRealtime(winDelay);
+        if (growTo > 0f && player != null) yield return Grow(player);
+        else yield return new WaitForSecondsRealtime(winDelay);
 
         Time.timeScale = 1f;
         SceneManager.LoadScene(nextSceneName);
+    }
+
+    private IEnumerator Grow(PlayerController player)
+    {
+        if (player.TryGetComponent(out PlayerInputRouter input)) input.SetGameplayInputEnabled(false);
+
+        float from = player.transform.localScale.y;
+        for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime / winDelay)
+        {
+            // Done growing at 60% of the delay, which leaves a moment to see the result.
+            player.SetSize(Mathf.SmoothStep(from, growTo, t / 0.6f));
+            yield return null;
+        }
+        player.SetSize(growTo);
     }
 }

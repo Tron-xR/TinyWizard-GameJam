@@ -1238,7 +1238,7 @@ MonoBehaviour:
   mainPanel: {fileID: 601051647}
   settingsPanel: {fileID: 879752635}
   continueButton: {fileID: 407431838}
-  gameSceneName: TinyWizard
+  gameSceneName: Level1
 --- !u!4 &1153759056
 Transform:
   m_ObjectHideFlags: 0

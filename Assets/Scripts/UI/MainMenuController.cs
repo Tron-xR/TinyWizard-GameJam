@@ -11,7 +11,7 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private GameObject continueButton;
 
     [Header("Scene")]
-    [SerializeField] private string gameSceneName = "TinyWizard";
+    [SerializeField] private string gameSceneName = "Level1";
 
     private void OnEnable()
     {
@@ -51,7 +51,9 @@ public class MainMenuController : MonoBehaviour
         if (data != null) SceneManager.sceneLoaded += OnSceneLoadedForContinue;
         else Debug.Log("[MainMenuController] No save found. Starting a new game.");
 
-        SceneManager.LoadScene(gameSceneName);
+        // Saves written before there were several levels carry no scene name.
+        string savedScene = data != null && string.IsNullOrEmpty(data.sceneName) ? "TinyWizard" : data?.sceneName;
+        SceneManager.LoadScene(savedScene ?? gameSceneName);
     }
 
     private static void OnGameplaySceneEntered(Scene scene, LoadSceneMode mode)

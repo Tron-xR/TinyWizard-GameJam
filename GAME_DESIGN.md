@@ -79,6 +79,22 @@ Exact stats should be tuned during playtesting rather than treated as final.
 
 ## Progression
 
+The wizard starts tiny and grows by finishing levels. Each level is solved with the spells
+learned so far.
+
+| Level | Scene | Wizard size | Spells | Reward |
+| --- | --- | --- | --- | --- |
+| 1 - The Countertop | `Level1` | 0.5 | Fireball | Size 1.0, Lightning and Shockwave |
+| 2 - The Kitchen | `TinyWizard` | 1.0 | All three | Back to the menu |
+
+Level 1 puzzles:
+1. Light a crystal to raise a bridge.
+2. Put the cheese on the plate to hold a gate open.
+3. Hit the burger fillings in order, bottom to top.
+4. Light the fading crystal and cross the plates before they drop.
+
+Art style: soft low poly, bright colours (KayKit Restaurant Bits, see `RESOURCES.md`).
+
 A first playable level should establish:
 1. movement
 2. interaction

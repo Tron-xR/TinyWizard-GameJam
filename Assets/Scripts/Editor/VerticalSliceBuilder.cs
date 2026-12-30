@@ -1425,7 +1425,7 @@ public static class VerticalSliceBuilder
         Set(controller, "mainPanel", mainPanel);
         Set(controller, "settingsPanel", settingsPanel);
         Set(controller, "continueButton", continueBtn);
-        Set(controller, "gameSceneName", GameplaySceneName);
+        Set(controller, "gameSceneName", Level1Builder.SceneName);
 
         // Without an EventSystem no button in this scene can ever receive a click,
         // so the menu would build successfully and still be completely inert.
@@ -1505,10 +1505,11 @@ public static class VerticalSliceBuilder
         return go;
     }
 
-    private static void AddScenesToBuildSettings()
+    internal static void AddScenesToBuildSettings()
     {
         List<EditorBuildSettingsScene> scenes = new List<EditorBuildSettingsScene>();
         scenes.Add(new EditorBuildSettingsScene($"{ScenesFolder}/{MainMenuSceneName}.unity", true));
+        scenes.Add(new EditorBuildSettingsScene(Level1Builder.ScenePath, true));
         scenes.Add(new EditorBuildSettingsScene($"Assets/Scenes/{GameplaySceneName}.unity", true));
         EditorBuildSettings.scenes = scenes.ToArray();
     }

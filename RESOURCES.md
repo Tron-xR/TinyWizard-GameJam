@@ -145,6 +145,14 @@ Anything reported that is **not** in this table is a real setup error.
 
 ---
 
+## External Assets
+
+| Asset | Creator | License | URL | Modified |
+|---|---|---|---|---|
+| KayKit Restaurant Bits 1.0 (subset of the FBX models and the texture), in `Assets/ThirdParty/KayKit_RestaurantBits` | Kay Lousberg | CC0 1.0 | https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0 | No |
+
+---
+
 ## Asset Acquisition Rules
 
 Prefer:

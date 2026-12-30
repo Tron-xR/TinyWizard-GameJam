@@ -42,10 +42,15 @@ public static class PlayModeVerifier
     /// </summary>
     private const double TimeoutSeconds = 1200d;
 
-    public static void Run()
+    public static void Run() => Run(GameplayScenePath, AddHarness);
+
+    /// <summary>Plays Level1 from start to finish. Same exit codes as <see cref="Run()"/>.</summary>
+    public static void RunLevel1() => Run(Level1Builder.ScenePath, host => host.AddComponent<Level1Verification>());
+
+    private static void Run(string scenePath, System.Action<GameObject> addHarness)
     {
         ClearResults();
-        if (!BuildTempScene())
+        if (!BuildTempScene(scenePath, addHarness))
         {
             Finish(2, "Failed to build the temporary verification scene.");
             return;
@@ -134,17 +139,17 @@ public static class PlayModeVerifier
         }
     }
 
-    private static bool BuildTempScene()
+    private static bool BuildTempScene(string scenePath, System.Action<GameObject> addHarness)
     {
-        if (!File.Exists(GameplayScenePath))
+        if (!File.Exists(scenePath))
         {
-            Debug.LogError($"[PlayModeVerifier] Missing gameplay scene {GameplayScenePath}");
+            Debug.LogError($"[PlayModeVerifier] Missing gameplay scene {scenePath}");
             return false;
         }
 
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return false;
 
-        Scene scene = EditorSceneManager.OpenScene(GameplayScenePath, OpenSceneMode.Single);
+        Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
         if (!scene.IsValid())
         {
             Debug.LogError("[PlayModeVerifier] Could not open the gameplay scene.");
@@ -159,14 +164,7 @@ public static class PlayModeVerifier
             return false;
         }
 
-        var host = new GameObject("__RuntimeVerificationHarness");
-        var harness = host.AddComponent<RuntimeVerificationHarness>();
-
-        var so = new SerializedObject(harness);
-        so.FindProperty("cockroachPrefab").objectReferenceValue = Load("Cockroach");
-        so.FindProperty("spiderPrefab").objectReferenceValue = Load("Spider");
-        so.FindProperty("flyPrefab").objectReferenceValue = Load("Fly");
-        so.ApplyModifiedPropertiesWithoutUndo();
+        addHarness(new GameObject("__RuntimeVerificationHarness"));
 
         EditorSceneManager.MarkSceneDirty(scene);
         if (!EditorSceneManager.SaveScene(scene))
@@ -177,6 +175,15 @@ public static class PlayModeVerifier
 
         Debug.Log($"[PlayModeVerifier] temp scene ready with harness; result file -> {ResultFile}");
         return true;
+    }
+
+    private static void AddHarness(GameObject host)
+    {
+        var so = new SerializedObject(host.AddComponent<RuntimeVerificationHarness>());
+        so.FindProperty("cockroachPrefab").objectReferenceValue = Load("Cockroach");
+        so.FindProperty("spiderPrefab").objectReferenceValue = Load("Spider");
+        so.FindProperty("flyPrefab").objectReferenceValue = Load("Fly");
+        so.ApplyModifiedPropertiesWithoutUndo();
     }
 
     private static GameObject Load(string prefabName)

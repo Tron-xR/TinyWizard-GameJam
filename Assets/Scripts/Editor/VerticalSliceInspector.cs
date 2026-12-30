@@ -335,8 +335,8 @@ public static class VerticalSliceInspector
             Check("controller.mainPanel assigned", so.FindProperty("mainPanel").objectReferenceValue != null, "null");
             Check("controller.settingsPanel assigned", so.FindProperty("settingsPanel").objectReferenceValue != null, "null");
             Check("controller.continueButton assigned", so.FindProperty("continueButton").objectReferenceValue != null, "null");
-            Check("controller.gameSceneName == TinyWizard",
-                so.FindProperty("gameSceneName").stringValue == "TinyWizard",
+            Check("controller.gameSceneName == Level1",
+                so.FindProperty("gameSceneName").stringValue == "Level1",
                 so.FindProperty("gameSceneName").stringValue);
         }
 
@@ -853,12 +853,13 @@ public static class VerticalSliceInspector
     {
         Section("BUILD SETTINGS");
         var scenes = EditorBuildSettings.scenes;
-        Check("2 scenes in build", scenes.Length == 2, $"got {scenes.Length}");
-        if (scenes.Length >= 2)
+        Check("3 scenes in build", scenes.Length == 3, $"got {scenes.Length}");
+        if (scenes.Length >= 3)
         {
             Check("index 0 is MainMenu", scenes[0].path == MenuScene, scenes[0].path);
-            Check("index 1 is TinyWizard", scenes[1].path == GameplayScene, scenes[1].path);
-            Check("both scenes enabled", scenes[0].enabled && scenes[1].enabled, "one disabled");
+            Check("index 1 is Level1", scenes[1].path == Level1Builder.ScenePath, scenes[1].path);
+            Check("index 2 is TinyWizard", scenes[2].path == GameplayScene, scenes[2].path);
+            Check("all scenes enabled", scenes[0].enabled && scenes[1].enabled && scenes[2].enabled, "one disabled");
         }
     }
 

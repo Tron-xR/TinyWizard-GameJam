@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using System.IO;
 
 public static class SaveManager
@@ -11,11 +12,14 @@ public static class SaveManager
         public float playerX, playerY, playerZ;
         public float playerHealth;
         public int activeSpellIndex;
+        public string sceneName;
+        /// <summary>True when the scene should start fresh, so the position is not restored.</summary>
+        public bool levelStart;
     }
 
     public static void Save()
     {
-        SaveData data = new SaveData();
+        SaveData data = new SaveData { sceneName = SceneManager.GetActiveScene().name };
 
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         if (player != null)
@@ -34,6 +38,17 @@ public static class SaveManager
         if (spells != null)
             data.activeSpellIndex = spells.ActiveSpellIndex;
 
+        Write(data);
+    }
+
+    /// <summary>Records that a level has been reached, so Continue starts it from the beginning.</summary>
+    public static void SaveLevelStart(string sceneName)
+    {
+        Write(new SaveData { sceneName = sceneName, levelStart = true });
+    }
+
+    private static void Write(SaveData data)
+    {
         string json = JsonUtility.ToJson(data, true);
         File.WriteAllText(SavePath, json);
 
@@ -59,7 +74,7 @@ public static class SaveManager
 
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         PlayerController controller = player != null ? player.GetComponent<PlayerController>() : null;
-        if (controller != null)
+        if (controller != null && !data.levelStart)
             controller.Teleport(new Vector3(data.playerX, data.playerY, data.playerZ));
 
         PlayerHealth health = Object.FindFirstObjectByType<PlayerHealth>();
