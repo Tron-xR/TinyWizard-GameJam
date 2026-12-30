@@ -257,12 +257,14 @@ public class AnimatorSetupHelper
     public static void BuildPlayerVisual()
     {
         GameObject player = GameObject.FindGameObjectWithTag("Player");
-        GameObject modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(MODEL_FBX_PATH);
-        if (player == null || modelAsset == null)
+        if (player == null)
         {
-            Debug.LogError("Player visual not built: needs an object tagged 'Player' and " + MODEL_FBX_PATH);
+            Debug.LogError("Player visual not built: needs an object tagged 'Player'.");
             return;
         }
+
+        GameObject modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(WizardModelBuilder.PrefabPath);
+        if (modelAsset == null) modelAsset = WizardModelBuilder.Build();
 
         Transform old = player.transform.Find("Model");
         if (old != null) Object.DestroyImmediate(old.gameObject);
@@ -286,22 +288,29 @@ public class AnimatorSetupHelper
         if (health != null)
         {
             SerializedObject so = new SerializedObject(health);
-            so.FindProperty("playerRenderer").objectReferenceValue = wizard.transform.Find("head").GetComponent<Renderer>();
+            so.FindProperty("playerRenderer").objectReferenceValue = wizard.transform.Find("body").GetComponent<Renderer>();
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
         CreateProceduralClips(wizard.transform.Find("hat").localPosition.y);
-        CreateAnimatorController();
+        // Every level uses this controller. Recreating it would break the link in the other scenes.
+        if (AssetDatabase.LoadAssetAtPath<AnimatorController>(CONTROLLER_PATH) == null) CreateAnimatorController();
         AssignClipsToController();
         AssignControllerToPlayer();
     }
 
     private const string RigPath = "Model/Rig";
     private const string HatPath = "Model/Rig/Wizard/hat";
+    private const string ArmLPath = "Model/Rig/Wizard/armL";
+    private const string ArmRPath = "Model/Rig/Wizard/armR";
+    private const string FootLPath = "Model/Rig/Wizard/footL";
+    private const string FootRPath = "Model/Rig/Wizard/footR";
+    private const string TurnX = "localEulerAnglesRaw.x";
+    private const string TurnZ = "localEulerAnglesRaw.z";
 
     /// <summary>
     /// The mesh has no skeleton and PlayerAnimation.fbx has no takes, so the clips move
-    /// the whole rig and let the hat lag behind. A clip of the same name in the FBX wins.
+    /// the whole rig, swing the arms and feet, and let the hat lag behind. A clip of the same name in the FBX wins.
     /// </summary>
     private static void CreateProceduralClips(float hatY)
     {
@@ -311,28 +320,37 @@ public class AnimatorSetupHelper
         AnimationClip idle = new AnimationClip();
         Curve(idle, RigPath, "m_LocalPosition.y", 0f, 0f, 1f, 0.08f, 2f, 0f);
         Curve(idle, HatPath, "m_LocalPosition.y", 0f, hatY, 1.15f, hatY + 0.05f, 2f, hatY);
+        Curve(idle, ArmLPath, TurnZ, 0f, 0f, 1.1f, -7f, 2f, 0f);
         SaveClip(idle, "idle", true);
 
-        // Two steps per loop: the fork rocks from prong to prong.
-        SaveClip(Stride(0.6f, 0.18f, 9f, 5f, hatY), "walk", true);
-        SaveClip(Stride(0.4f, 0.3f, 13f, 14f, hatY), "run", true);
+        // Two steps per loop: a waddle from foot to foot.
+        SaveClip(Stride(0.6f, 0.14f, 6f, 4f, 32f, hatY), "walk", true);
+        SaveClip(Stride(0.4f, 0.24f, 8f, 13f, 50f, hatY), "run", true);
 
         AnimationClip jump = new AnimationClip();
         Curve(jump, RigPath, "m_LocalScale.y", 0f, 0.8f, 0.1f, 1.15f, 0.35f, 1f);
         Curve(jump, RigPath, "localEulerAnglesRaw.x", 0f, 0f, 0.15f, -10f, 0.35f, -6f);
+        Curve(jump, ArmLPath, TurnZ, 0f, 0f, 0.15f, -55f, 0.35f, -40f);
+        Curve(jump, FootLPath, TurnX, 0f, 0f, 0.15f, 35f, 0.35f, 25f);
+        Curve(jump, FootRPath, TurnX, 0f, 0f, 0.15f, -25f, 0.35f, -15f);
         SaveClip(jump, "jump", false);
 
         AnimationClip fall = new AnimationClip();
         Curve(fall, RigPath, "localEulerAnglesRaw.z", 0f, -4f, 0.25f, 4f, 0.5f, -4f);
         Curve(fall, HatPath, "m_LocalPosition.y", 0f, hatY + 0.2f, 0.25f, hatY + 0.28f, 0.5f, hatY + 0.2f);
+        Curve(fall, ArmLPath, TurnZ, 0f, -40f, 0.25f, -65f, 0.5f, -40f);
+        Curve(fall, FootLPath, TurnX, 0f, 25f, 0.25f, -10f, 0.5f, 25f);
+        Curve(fall, FootRPath, TurnX, 0f, -15f, 0.25f, 20f, 0.5f, -15f);
         SaveClip(fall, "fall", true);
 
         AnimationClip cast = new AnimationClip();
         Curve(cast, RigPath, "localEulerAnglesRaw.x", 0f, 0f, 0.1f, -14f, 0.2f, 22f, 0.35f, 0f);
+        Curve(cast, ArmRPath, TurnX, 0f, 0f, 0.1f, -30f, 0.2f, 40f, 0.35f, 0f);
+        Curve(cast, ArmLPath, TurnZ, 0f, 0f, 0.2f, -35f, 0.35f, 0f);
         SaveClip(cast, "cast", false);
     }
 
-    private static AnimationClip Stride(float length, float hop, float sway, float lean, float hatY)
+    private static AnimationClip Stride(float length, float hop, float sway, float lean, float swing, float hatY)
     {
         float q = length * 0.25f;
         AnimationClip clip = new AnimationClip();
@@ -341,6 +359,11 @@ public class AnimatorSetupHelper
         Curve(clip, RigPath, "localEulerAnglesRaw.x", 0f, lean, length, lean);
         Curve(clip, HatPath, "m_LocalPosition.y", 0f, hatY + hop * 0.3f, q, hatY, q * 2f, hatY + hop * 0.3f,
             q * 3f, hatY, length, hatY + hop * 0.3f);
+        // Legs are widest when a foot lands. The staff arm swings less, to keep the staff upright.
+        Curve(clip, FootLPath, TurnX, 0f, -swing, q * 2f, swing, length, -swing);
+        Curve(clip, FootRPath, TurnX, 0f, swing, q * 2f, -swing, length, swing);
+        Curve(clip, ArmLPath, TurnX, 0f, swing, q * 2f, -swing, length, swing);
+        Curve(clip, ArmRPath, TurnX, 0f, -swing * 0.25f, q * 2f, swing * 0.25f, length, -swing * 0.25f);
         AnimationUtility.SetAnimationEvents(clip, new[]
         {
             new AnimationEvent { functionName = "OnFootstep", time = 0f },
