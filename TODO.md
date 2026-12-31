@@ -75,7 +75,7 @@ Covered by `Spells/aim`, `Spells/lightningAndShockwave` and `Enemy/flyDives`.
 - [~] Assign `ManaUI.spellNameText` (plain label, no per-spell data yet).
 
 ### Tooling
-- [x] Make `SystemSetupWindow` idempotent (commit `5dc09a9`).
+- [x] Make `SystemSetupWindow` idempotent (commit `2c37edb`).
 - [x] Add duplicate checks before creating ManaUI/Pause objects.
 - [x] Add setup validation — `Tiny Wizard/Validate Project Setup`.
 - [x] Add `Tiny Wizard/Build Vertical Slice` builder (prefabs + encounter + menu + NavMesh).

@@ -2,7 +2,7 @@
 
 ## Current State
 
-Version: **v0.5.0** (tag `0118573`); `master` is ahead of it with the v0.6.0 push.
+Version: **v0.5.0** (tag `8b4527e`); `master` is ahead of it with the v0.6.0 push.
 
 The project already contains substantial gameplay architecture:
 - player movement
@@ -90,7 +90,7 @@ Status legend: `[x]` done in code · `[~]` implemented but **not verified in Uni
 
 ## P4 — Tooling
 
-- [x] Make `SystemSetupWindow` idempotent (commit `5dc09a9`).
+- [x] Make `SystemSetupWindow` idempotent (commit `2c37edb`).
 - [x] Add duplicate guards.
 - [x] Add validation warnings.
 - [x] Add a project setup validation command/window (`Tiny Wizard/Validate Project Setup`).
