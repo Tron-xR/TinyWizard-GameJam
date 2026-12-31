@@ -70,7 +70,7 @@ output and replace changes made to it by hand.
 - [Testing](TESTING.md)
 - [Roadmap](ROADMAP.md)
 - [Assets and licences](RESOURCES.md)
-- [Contributor rules](CONTRIBUTING.md)
+- [Developer guide](CONTRIBUTING.md)
 
 ## Credits
 
